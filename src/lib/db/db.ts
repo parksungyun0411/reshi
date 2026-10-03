@@ -1,0 +1,55 @@
+import Dexie, { type EntityTable } from "dexie";
+import type { ParsedReceipt } from "../parser/types";
+
+export interface Member {
+  id: string;
+  name: string;
+}
+
+export interface Trip {
+  id: string;
+  name: string;
+  startDate?: string;
+  endDate?: string;
+  members: Member[];
+  createdAt: number;
+}
+
+export interface ReceiptSplit {
+  mode: "equal" | "items";
+  /** Member who paid at the register. */
+  paidBy?: string;
+  /** Item index -> members sharing that item. A missing entry means everyone. */
+  assignments: Record<number, string[]>;
+  /** Yen owed per member, computed when the split was saved. */
+  shares: Record<string, number>;
+}
+
+export interface ReceiptRecord {
+  id: string;
+  tripId: string;
+  imageDataUrl: string;
+  parsed: ParsedReceipt;
+  /** Original Japanese text -> Korean. */
+  translated: Record<string, string>;
+  split?: ReceiptSplit;
+  createdAt: number;
+}
+
+// Import this module from client components only: IndexedDB does not exist on the server.
+export const db = new Dexie("reshi") as Dexie & {
+  trips: EntityTable<Trip, "id">;
+  receipts: EntityTable<ReceiptRecord, "id">;
+};
+
+db.version(1).stores({
+  trips: "id, createdAt",
+  receipts: "id, tripId, createdAt",
+});
+
+/** `crypto.randomUUID` needs a secure context, which a phone on the LAN dev server (http) is not. */
+export function newId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}

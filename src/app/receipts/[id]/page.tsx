@@ -1,0 +1,363 @@
+"use client";
+
+import { useLiveQuery } from "dexie-react-hooks";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
+import { db, type Member, type ReceiptRecord, type ReceiptSplit } from "@/lib/db/db";
+import { formatPurchasedAt, formatYen } from "@/lib/format";
+import type { ParsedTotals, PaymentMethod } from "@/lib/parser/types";
+import { computeShares, receiptTotal } from "@/lib/split/receipt-split";
+
+const PAYMENT_LABEL: Record<PaymentMethod, string> = {
+  cash: "현금",
+  credit: "신용카드",
+  emoney: "전자머니",
+  qr: "QR 결제",
+};
+
+function ConfidenceBadge({ confidence }: { confidence: number }) {
+  const percent = Math.round(confidence * 100);
+  const [label, color] =
+    confidence >= 0.8
+      ? ["인식 양호", "bg-emerald-100 text-emerald-800"]
+      : confidence >= 0.5
+        ? ["확인 필요", "bg-amber-100 text-amber-800"]
+        : ["인식 불안정", "bg-red-100 text-red-800"];
+  return (
+    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${color}`}>
+      {label} {percent}%
+    </span>
+  );
+}
+
+function TotalsBlock({ totals }: { totals: ParsedTotals }) {
+  const rows: [string, number | undefined][] = [
+    ["소계", totals.subtotal],
+    ["할인", totals.discount],
+    [`소비세 8%${totals.taxIncluded ? " (포함)" : ""}`, totals.taxByRate?.[8]],
+    [`소비세 10%${totals.taxIncluded ? " (포함)" : ""}`, totals.taxByRate?.[10]],
+    [`소비세${totals.taxIncluded ? " (포함)" : ""}`, totals.taxByRate ? undefined : totals.tax],
+  ];
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+      <dl className="space-y-1.5">
+        {rows.map(
+          ([label, value]) =>
+            value !== undefined && (
+              <div key={label} className="flex justify-between text-slate-600">
+                <dt>{label}</dt>
+                <dd className="tabular-nums">{formatYen(value)}</dd>
+              </div>
+            ),
+        )}
+        <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold">
+          <dt>합계</dt>
+          <dd className="tabular-nums">{totals.total !== undefined ? formatYen(totals.total) : "미확인"}</dd>
+        </div>
+        {totals.paid !== undefined && (
+          <div className="flex justify-between text-slate-600">
+            <dt>받은 금액</dt>
+            <dd className="tabular-nums">{formatYen(totals.paid)}</dd>
+          </div>
+        )}
+        {totals.change !== undefined && (
+          <div className="flex justify-between text-slate-600">
+            <dt>거스름돈</dt>
+            <dd className="tabular-nums">{formatYen(totals.change)}</dd>
+          </div>
+        )}
+        {totals.paymentMethod && (
+          <div className="flex justify-between text-slate-600">
+            <dt>결제 수단</dt>
+            <dd>{PAYMENT_LABEL[totals.paymentMethod]}</dd>
+          </div>
+        )}
+      </dl>
+    </section>
+  );
+}
+
+function SplitEditor({ receipt, members }: { receipt: ReceiptRecord; members: Member[] }) {
+  const memberIds = members.map((m) => m.id);
+  const mode = receipt.split?.mode ?? "equal";
+  const assignments = receipt.split?.assignments ?? {};
+  const paidBy = receipt.split?.paidBy;
+  const shares = computeShares(receipt.parsed, mode, assignments, memberIds);
+
+  function save(next: Pick<ReceiptSplit, "mode" | "assignments" | "paidBy">) {
+    const split: ReceiptSplit = {
+      ...next,
+      shares: computeShares(receipt.parsed, next.mode, next.assignments, memberIds),
+    };
+    void db.receipts.update(receipt.id, { split });
+  }
+
+  function toggle(itemIndex: number, memberId: string) {
+    const current = assignments[itemIndex] ?? memberIds;
+    const picked = current.includes(memberId) ? current.filter((id) => id !== memberId) : [...current, memberId];
+    // every item needs at least one person
+    if (picked.length === 0) return;
+    const next = { ...assignments };
+    if (picked.length === memberIds.length) delete next[itemIndex];
+    else next[itemIndex] = picked;
+    save({ mode, assignments: next, paidBy });
+  }
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+      <h2 className="font-semibold">N빵</h2>
+
+      <label className="block text-sm">
+        <span className="mb-1 block text-slate-600">결제한 사람</span>
+        <select
+          value={paidBy ?? ""}
+          onChange={(e) => save({ mode, assignments, paidBy: e.target.value || undefined })}
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+        >
+          <option value="">선택 안 함</option>
+          {members.map((member) => (
+            <option key={member.id} value={member.id}>
+              {member.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex items-center justify-between text-sm">
+        <span>똑같이 나누기</span>
+        <input
+          type="checkbox"
+          checked={mode === "equal"}
+          onChange={(e) => save({ mode: e.target.checked ? "equal" : "items", assignments, paidBy })}
+          className="h-5 w-5 accent-teal-700"
+        />
+      </label>
+
+      {mode === "items" && (
+        <ul className="space-y-3 border-t border-slate-100 pt-3">
+          {receipt.parsed.items.map((item, index) =>
+            item.isDiscount ? null : (
+              <li key={index} className="text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="min-w-0 truncate">{receipt.translated[item.name] ?? item.name}</span>
+                  <span className="shrink-0 tabular-nums text-slate-600">{formatYen(item.price)}</span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {members.map((member) => {
+                    const active = (assignments[index] ?? memberIds).includes(member.id);
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggle(index, member.id)}
+                        className={`rounded-full px-3 py-1 text-xs ${
+                          active ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {member.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </li>
+            ),
+          )}
+          <li className="text-xs text-slate-500">
+            할인은 바로 위 품목을 고른 사람에게, 별도 세금은 각자 고른 품목 금액에 비례해 나눕니다.
+          </li>
+        </ul>
+      )}
+
+      <ul className="space-y-1 border-t border-slate-100 pt-3 text-sm">
+        {members.map((member) => (
+          <li key={member.id} className="flex justify-between">
+            <span>
+              {member.name}
+              {member.id === paidBy && <span className="ml-1 text-xs text-teal-700">결제</span>}
+            </span>
+            <span className="font-semibold tabular-nums">{formatYen(shares[member.id] ?? 0)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export default function ReceiptPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const [showOriginal, setShowOriginal] = useState(false);
+
+  const data = useLiveQuery(async () => {
+    const receipt = await db.receipts.get(id);
+    if (!receipt) return null;
+    return { receipt, trip: (await db.trips.get(receipt.tripId)) ?? null };
+  }, [id]);
+
+  if (data === undefined) {
+    return <p className="text-sm text-slate-500">불러오는 중...</p>;
+  }
+  if (data === null) {
+    return (
+      <div className="space-y-3">
+        <p>영수증을 찾을 수 없습니다.</p>
+        <Link href="/" className="text-teal-700 underline">
+          여행 목록으로
+        </Link>
+      </div>
+    );
+  }
+
+  const { receipt, trip } = data;
+  const { parsed, translated } = receipt;
+  const { store, totals } = parsed;
+  const label = (text: string) => (showOriginal ? text : (translated[text] ?? text));
+  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(store.address ?? store.name)}`;
+
+  async function remove() {
+    if (!window.confirm("이 영수증을 삭제할까요?")) return;
+    await db.receipts.delete(receipt.id);
+    router.replace(`/trips/${receipt.tripId}`);
+  }
+
+  return (
+    <div className="space-y-4">
+      <Link href={`/trips/${receipt.tripId}`} className="text-sm text-teal-700">
+        ← {trip?.name ?? "여행"}
+      </Link>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold">{label(store.name) || "가게 미확인"}</h1>
+            {!showOriginal && store.name && translated[store.name] && (
+              <p className="text-sm text-slate-500">{store.name}</p>
+            )}
+          </div>
+          <ConfidenceBadge confidence={parsed.confidence} />
+        </div>
+        <dl className="mt-3 space-y-1 text-sm text-slate-600">
+          <div>
+            <dt className="sr-only">구매 일시</dt>
+            <dd>{formatPurchasedAt(parsed.purchasedAt)}</dd>
+          </div>
+          {store.address && (
+            <div>
+              <dt className="sr-only">주소</dt>
+              <dd>{store.address}</dd>
+            </div>
+          )}
+          {store.phone && (
+            <div>
+              <dt className="sr-only">전화번호</dt>
+              <dd>
+                <a href={`tel:${store.phone}`} className="underline">
+                  {store.phone}
+                </a>
+              </dd>
+            </div>
+          )}
+        </dl>
+        {(store.address || store.name) && (
+          <a
+            href={mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-3 block rounded-lg border border-teal-700 py-2 text-center text-sm font-medium text-teal-700"
+          >
+            Google 지도에서 보기
+          </a>
+        )}
+      </section>
+
+      {parsed.warnings.length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-medium">확인이 필요한 부분</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {parsed.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center justify-between px-4 pt-4">
+          <h2 className="font-semibold">품목 {parsed.items.filter((item) => !item.isDiscount).length}개</h2>
+          <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs" role="group" aria-label="품목 이름 언어">
+            {(
+              [
+                ["번역", false],
+                ["원문", true],
+              ] as const
+            ).map(([text, original]) => (
+              <button
+                key={text}
+                type="button"
+                aria-pressed={showOriginal === original}
+                onClick={() => setShowOriginal(original)}
+                className={`rounded-md px-3 py-1 ${showOriginal === original ? "bg-white font-medium shadow-sm" : "text-slate-500"}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        </div>
+        {parsed.items.length === 0 ? (
+          <p className="p-4 text-sm text-slate-500">읽어 낸 품목이 없습니다.</p>
+        ) : (
+          <table className="mt-2 w-full text-sm">
+            <tbody>
+              {parsed.items.map((item, index) => (
+                <tr key={index} className="border-t border-slate-100 align-top">
+                  <td className={`px-4 py-2.5 ${item.isDiscount ? "pl-8 text-red-600" : ""}`}>
+                    <span className="break-words">{label(item.name)}</span>
+                    <span className="ml-1.5 space-x-1 whitespace-nowrap text-xs text-slate-500">
+                      {item.quantity !== undefined && (
+                        <span>
+                          {item.unitPrice !== undefined && `${formatYen(item.unitPrice)} `}×{item.quantity}
+                        </span>
+                      )}
+                      {item.taxRate === 8 && <span className="rounded bg-emerald-50 px-1 text-emerald-700">8%</span>}
+                    </span>
+                  </td>
+                  <td
+                    className={`whitespace-nowrap px-4 py-2.5 text-right tabular-nums ${item.isDiscount ? "text-red-600" : ""}`}
+                  >
+                    {formatYen(item.price)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <TotalsBlock totals={totals} />
+
+      {trip && trip.members.length > 0 ? (
+        <SplitEditor receipt={receipt} members={trip.members} />
+      ) : (
+        <p className="text-sm text-slate-500">이 영수증이 속한 여행을 찾을 수 없어 N빵을 할 수 없습니다.</p>
+      )}
+
+      <details className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+        <summary className="cursor-pointer font-medium">영수증 사진 / 인식 원문</summary>
+        {/* eslint-disable-next-line @next/next/no-img-element -- local data URL, nothing for next/image to optimize */}
+        <img src={receipt.imageDataUrl} alt="영수증 사진" className="mt-3 w-full rounded-lg" />
+        <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+          {parsed.rawLines.join("\n")}
+        </pre>
+      </details>
+
+      <p className="text-center text-sm text-slate-500">
+        합계 {formatYen(receiptTotal(parsed))} ·{" "}
+        <button type="button" onClick={remove} className="text-red-600 underline">
+          영수증 삭제
+        </button>
+      </p>
+    </div>
+  );
+}
