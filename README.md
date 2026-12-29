@@ -1,5 +1,7 @@
 # reshi
 
+[![CI](https://github.com/parksungyun0411/reshi/actions/workflows/ci.yml/badge.svg)](https://github.com/parksungyun0411/reshi/actions/workflows/ci.yml)
+
 일본 여행 중 받은 영수증(レシート)을 휴대폰으로 찍으면 가게 정보와 품목을 한국어로 보여 주고, 같이 간 사람들과 금액을 나눠 주는 PWA입니다.
 
 > 지금까지는 만들어 넣은 샘플 데이터로만 동작을 확인했습니다. 실제 Google API 키와 실제 영수증으로는 돌려 보지 않았고, 인식률도 재지 않았습니다.
@@ -108,8 +110,11 @@ http://localhost:3000 을 열고 여행을 만든 뒤 "영수증 스캔하기"�
 ```bash
 npm test        # 단위 테스트와 API 라우트 테스트 (Vitest)
 npm run lint
+npx tsc --noEmit  # 타입 검사
 npm run build
 ```
+
+push와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 같은 검사를 실행합니다. 목 모드와 가짜 응답만 쓰므로 API 키가 필요 없습니다.
 
 테스트는 외부 서비스를 호출하지 않습니다. Google과 환율 API는 가짜 응답으로 바꿔 요청 형식, 응답 해석, 오류 처리를 확인합니다. 파서, 나눠 내기, 수정, 통계, CSV는 순수 함수로, 서비스 워커는 가짜 캐시와 네트워크 위에서 테스트합니다. 화면 컴포넌트의 자동 테스트는 없습니다.
 
