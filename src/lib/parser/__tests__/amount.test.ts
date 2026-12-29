@@ -26,7 +26,7 @@ describe("parseAmount", () => {
     ["2点", null],
     ["12ml", null],
     ["14:32", null],
-    ["03-1234-5678", null],
+    ["03-0000-0001", null],
     ["4901234567894", null],
     ["68O", null],
     ["", null],
@@ -63,7 +63,7 @@ describe("extractTrailingAmount", () => {
     expect(extractTrailingAmount("割引 ▲50")).toMatchObject({ amount: -50 });
   });
 
-  it.each(["東京都新宿区新宿3-1-1", "TEL 03-9876-5432", "2024/06/12 08:05", "お買上点数 14点", "外税 8%", "生ビール ×2", "だし巻き玉子 68O", "JAN 4901234567894"])(
+  it.each(["東京都新宿区新宿3-1-1", "TEL 03-0000-0002", "2024/06/12 08:05", "お買上点数 14点", "外税 8%", "生ビール ×2", "だし巻き玉子 68O", "JAN 4901234567894"])(
     "returns null for %s",
     (line) => {
       expect(extractTrailingAmount(line)).toBeNull();

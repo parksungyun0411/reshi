@@ -61,7 +61,7 @@ export function detectPaymentMethod(text: string): PaymentMethod | null {
 
 export const INVOICE_NUMBER_RE = /T\d{13}/;
 
-/** `TEL 03-1234-5678`, `電話:03(1234)5678`, or a bare phone number alone on a line. */
+/** `TEL 03-0000-0001`, `電話:03(0000)0001`, or a bare phone number alone on a line. */
 export const PHONE_RE = /(?:TEL|電話|☎)[\s:]*(\(?0\d{1,4}\)?[-(]?\d{1,4}[-)]?\d{3,4})|^(\(?0\d{1,4}\)?[-(]\d{1,4}[-)]\d{3,4})$/i;
 
 export const GREETING_RE = /いらっしゃいませ|ご来店|ありがとうござい|毎度|また(?:の)?お越し|お買い?上げ?(?:いただき|頂き)|お待ちして/;

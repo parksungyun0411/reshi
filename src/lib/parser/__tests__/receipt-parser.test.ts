@@ -26,7 +26,7 @@ describe("parseDate", () => {
     ["令和6年5月3日", "2024-05-03"],
     ["令和元年5月3日 9:05", "2019-05-03T09:05:00+09:00"],
     ["12-10-7", undefined],
-    ["03-1234-5678", undefined],
+    ["03-0000-0001", undefined],
     ["2024/13/40", undefined],
     ["セブン-イレブン", undefined],
   ])("%s -> %s", (line, expected) => {
@@ -41,8 +41,8 @@ describe("parseReceipt: seven-eleven (konbini, tax included)", () => {
     expect(receipt.store).toEqual({
       name: "セブン-イレブン 新宿三丁目店",
       address: "東京都新宿区新宿3-1-1",
-      phone: "03-1234-5678",
-      invoiceNumber: "T1234567890123",
+      phone: "03-0000-0001",
+      invoiceNumber: "T0000000000001",
     });
     expect(receipt.purchasedAt).toBe("2024-05-03T14:32:00+09:00");
   });
@@ -83,8 +83,8 @@ describe("parseReceipt: family-mart (two-line items, tax excluded)", () => {
   it("reads the store header", () => {
     expect(receipt.store.name).toBe("FamilyMart 渋谷道玄坂店");
     expect(receipt.store.address).toBe("東京都渋谷区道玄坂2-10-7");
-    expect(receipt.store.phone).toBe("03-9876-5432");
-    expect(receipt.store.invoiceNumber).toBe("T9876543210987");
+    expect(receipt.store.phone).toBe("03-0000-0002");
+    expect(receipt.store.invoiceNumber).toBe("T0000000000002");
     expect(receipt.purchasedAt).toBe("2024-06-12T08:05:00+09:00");
   });
 
@@ -121,8 +121,8 @@ describe("parseReceipt: matsumoto-kiyoshi (drugstore)", () => {
     expect(receipt.store).toEqual({
       name: "マツモトキヨシ 心斎橋南店",
       address: "〒542-0085 大阪府大阪市中央区心斎橋筋2-5-5",
-      phone: "06-1111-2222",
-      invoiceNumber: "T5040001033608",
+      phone: "06-0000-0003",
+      invoiceNumber: "T0000000000003",
     });
     expect(receipt.purchasedAt).toBe("2024-07-20T18:47:00+09:00");
   });
@@ -180,8 +180,8 @@ describe("parseReceipt: donki (tax-excluded prices, half-width katakana)", () =>
     expect(receipt.store).toEqual({
       name: "ドン・キホーテ 道頓堀御堂筋店",
       address: "〒542-0071 大阪府大阪市中央区道頓堀1-6-12",
-      phone: "0570-046-411",
-      invoiceNumber: "T2011101042279",
+      phone: "0570-000-004",
+      invoiceNumber: "T0000000000004",
     });
     expect(receipt.purchasedAt).toBe("2024-09-21T22:41:00+09:00");
   });
@@ -237,7 +237,7 @@ describe("parseReceipt: restaurant-izakaya (messy, no subtotal)", () => {
     expect(receipt.store).toEqual({
       name: "居酒屋 とり吉",
       address: "京都市中京区木屋町通四条上ル",
-      phone: "075-222-3333",
+      phone: "075-000-0005",
     });
     expect(receipt.purchasedAt).toBe("2024-08-15T20:14:00+09:00");
   });

@@ -37,10 +37,10 @@ describe("classifyLine", () => {
     ["領収書", "receiptTitle"],
     ["領 収 証", "receiptTitle"],
     ["レシート", "receiptTitle"],
-    ["TEL 03-9876-5432", "phone"],
-    ["電話:03-1234-5678", "phone"],
+    ["TEL 03-0000-0002", "phone"],
+    ["電話:03-0000-0001", "phone"],
     ["〒542-0085", "postal"],
-    ["登録番号 T9876543210987", "invoice"],
+    ["登録番号 T0000000000002", "invoice"],
     ["手巻おにぎりツナマヨ ※138", null],
     ["HOTEL アメニティ 300", null],
     ["ﾚｼﾞﾌﾞｸﾛ M ¥5", null],
@@ -66,14 +66,14 @@ describe("detectPaymentMethod", () => {
 
 describe("patterns", () => {
   it("extracts invoice registration numbers", () => {
-    expect(INVOICE_NUMBER_RE.exec("登録番号T1234567890123")?.[0]).toBe("T1234567890123");
+    expect(INVOICE_NUMBER_RE.exec("登録番号T0000000000001")?.[0]).toBe("T0000000000001");
     expect(INVOICE_NUMBER_RE.test("T12345")).toBe(false);
   });
 
   it("extracts phone numbers with or without a label", () => {
-    expect(PHONE_RE.exec("TEL:06-1111-2222")?.[1]).toBe("06-1111-2222");
-    expect(PHONE_RE.exec("電話 03(1234)5678")?.[1]).toBe("03(1234)5678");
-    expect(PHONE_RE.exec("075-222-3333")?.[2]).toBe("075-222-3333");
+    expect(PHONE_RE.exec("TEL:06-0000-0003")?.[1]).toBe("06-0000-0003");
+    expect(PHONE_RE.exec("電話 03(0000)0001")?.[1]).toBe("03(0000)0001");
+    expect(PHONE_RE.exec("075-000-0005")?.[2]).toBe("075-000-0005");
     expect(PHONE_RE.test("24-09-21 22:41")).toBe(false);
   });
 
