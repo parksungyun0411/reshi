@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ChangeEvent } from "react";
 import { db, newId } from "@/lib/db/db";
+import { blankReceipt } from "@/lib/edit/receipt-edit";
 import type { ParsedReceipt } from "@/lib/parser/types";
 
 const MAX_EDGE = 1600;
@@ -96,6 +97,8 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
         method: "POST",
         body,
         headers: mockFixtures ? { "x-mock-fixture": fixture } : undefined,
+      }).catch(() => {
+        throw new Error("서버에 연결할 수 없습니다. 인터넷 연결을 확인하거나 아래에서 직접 입력해 주세요.");
       });
       const json = (await response.json().catch(() => null)) as (AnalyzeResponse & { error?: string }) | null;
       if (!response.ok || !json?.parsed) {
@@ -117,6 +120,19 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
       setStatus("idle");
       setError(cause instanceof Error ? cause.message : "알 수 없는 오류가 발생했습니다.");
     }
+  }
+
+  async function enterByHand() {
+    const id = newId();
+    await db.receipts.add({
+      id,
+      tripId,
+      imageDataUrl: "",
+      parsed: blankReceipt(),
+      translated: {},
+      createdAt: Date.now(),
+    });
+    router.replace(`/receipts/${id}/edit`);
   }
 
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -197,6 +213,15 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
           {error}
         </p>
       )}
+
+      <button
+        type="button"
+        onClick={() => void enterByHand()}
+        disabled={busy}
+        className="w-full rounded-xl border border-slate-300 bg-white py-3 text-sm font-medium text-slate-700 disabled:opacity-50"
+      >
+        사진 없이 직접 입력
+      </button>
     </div>
   );
 }

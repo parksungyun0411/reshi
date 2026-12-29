@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from "dexie";
 import type { ParsedReceipt } from "../parser/types";
+import type { Category } from "../stats/category";
 
 export interface Member {
   id: string;
@@ -12,6 +13,10 @@ export interface Trip {
   startDate?: string;
   endDate?: string;
   members: Member[];
+  /** Won per 100 yen for this trip, typed by the user or loaded from the reference rate. */
+  krwPer100Jpy?: number;
+  /** Date of the reference rate. Missing when the rate was typed by hand. */
+  krwRateDate?: string;
   createdAt: number;
 }
 
@@ -28,11 +33,16 @@ export interface ReceiptSplit {
 export interface ReceiptRecord {
   id: string;
   tripId: string;
+  /** Empty when the receipt was typed in by hand. */
   imageDataUrl: string;
   parsed: ParsedReceipt;
   /** Original Japanese text -> Korean. */
   translated: Record<string, string>;
   split?: ReceiptSplit;
+  /** Set when the user overrides the category guessed from the store name. */
+  category?: Category;
+  /** When the user last corrected the recognized data. */
+  editedAt?: number;
   createdAt: number;
 }
 

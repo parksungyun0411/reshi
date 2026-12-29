@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vitest";
+import familyMart from "../../ocr/fixtures/family-mart.json";
+import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
+import { parseReceipt } from "../../parser/receipt-parser";
+import { computeShares } from "../../split/receipt-split";
+import { applyDraft, blankReceipt, draftItemsTotal, itemLabel, parseYenInput, toDraft } from "../receipt-edit";
+
+const members = ["a", "b"];
+
+function familyMartReceipt() {
+  const parsed = parseReceipt(familyMart);
+  return { parsed, translated: { [parsed.store.name]: "패밀리마트", [parsed.items[0].name]: "첫 품목" } };
+}
+
+function changesOf(result: ReturnType<typeof applyDraft>) {
+  if (!result.ok) throw new Error(result.error);
+  return result.changes;
+}
+
+describe("parseYenInput", () => {
+  it.each([
+    ["1234", 1234],
+    ["1,234", 1234],
+    ["¥1,234", 1234],
+    ["１２３４円", 1234],
+    ["500엔", 500],
+    ["-100", -100],
+    ["0", 0],
+  ])("reads %s", (text, expected) => {
+    expect(parseYenInput(text)).toBe(expected);
+  });
+
+  it.each(["", "abc", "12.5", "1e5", "--3"])("rejects %j", (text) => {
+    expect(parseYenInput(text)).toBeNull();
+  });
+});
+
+describe("applyDraft", () => {
+  it("changes nothing when the form is saved untouched", () => {
+    const receipt = familyMartReceipt();
+    const changes = changesOf(applyDraft(receipt, toDraft(receipt), members));
+    expect(changes.parsed).toEqual(receipt.parsed);
+    expect(changes.translated).toEqual(receipt.translated);
+    expect(changes.split).toBeUndefined();
+  });
+
+  it("keeps the original text next to a corrected name", () => {
+    const receipt = familyMartReceipt();
+    const draft = toDraft(receipt);
+    draft.storeName = "패밀리마트 시부야점";
+    draft.items[0].name = "참치마요 주먹밥";
+    const { parsed, translated } = changesOf(applyDraft(receipt, draft, members));
+
+    expect(parsed.store.name).toBe(receipt.parsed.store.name);
+    expect(translated[parsed.store.name]).toBe("패밀리마트 시부야점");
+    expect(parsed.items[0].name).toBe(receipt.parsed.items[0].name);
+    expect(itemLabel(parsed.items[0], translated)).toBe("참치마요 주먹밥");
+    // a later edit that leaves the name alone must not lose the correction
+    const again = changesOf(applyDraft({ parsed, translated }, toDraft({ parsed, translated }), members));
+    expect(itemLabel(again.parsed.items[0], again.translated)).toBe("참치마요 주먹밥");
+  });
+
+  it("clears the warnings once the amounts add up", () => {
+    const parsed = parseReceipt(izakaya);
+    const receipt = { parsed, translated: {} };
+    expect(parsed.warnings.length).toBeGreaterThan(0);
+    const draft = toDraft(receipt);
+    draft.amounts.total = String(draftItemsTotal(draft.items));
+    draft.amounts.tax = "";
+    draft.amounts.paid = "";
+    draft.amounts.change = "";
+    const changes = changesOf(applyDraft(receipt, draft, members));
+    expect(changes.parsed.warnings).toEqual([]);
+    expect(changes.parsed.confidence).toBeGreaterThan(parsed.confidence);
+  });
+
+  it("moves split assignments with their items and recomputes the shares", () => {
+    const { parsed, translated } = familyMartReceipt();
+    const assignments = { 0: ["a"], 3: ["b"] };
+    const split = {
+      mode: "items" as const,
+      paidBy: "a",
+      assignments,
+      shares: computeShares(parsed, "items", assignments, members),
+    };
+    const receipt = { parsed, translated, split };
+    const draft = toDraft(receipt);
+    draft.items.splice(1, 1);
+    draft.amounts.total = "700";
+    const changes = changesOf(applyDraft(receipt, draft, members));
+
+    expect(changes.split?.assignments).toEqual({ 0: ["a"], 2: ["b"] });
+    expect(changes.split?.paidBy).toBe("a");
+    expect(Object.values(changes.split?.shares ?? {}).reduce((x, y) => x + y, 0)).toBe(700);
+  });
+
+  it("stores a discount as a negative amount and drops a stale tax breakdown", () => {
+    const receipt = familyMartReceipt();
+    const draft = toDraft(receipt);
+    draft.items.push({ name: "쿠폰", price: "50", quantity: "", isDiscount: true });
+    draft.amounts.tax = "1";
+    draft.amounts.discount = "30";
+    const { parsed } = changesOf(applyDraft(receipt, draft, members));
+    expect(parsed.items.at(-1)).toEqual({ name: "쿠폰", price: -50, isDiscount: true });
+    expect(parsed.totals.discount).toBe(-30);
+    expect(parsed.totals.taxByRate).toBeUndefined();
+  });
+
+  it("recomputes the unit price only when it divides evenly", () => {
+    const receipt = { parsed: blankReceipt(), translated: {} };
+    const draft = toDraft(receipt);
+    draft.items = [
+      { name: "맥주", price: "600", quantity: "2", isDiscount: false },
+      { name: "꼬치", price: "500", quantity: "3", isDiscount: false },
+    ];
+    const { parsed } = changesOf(applyDraft(receipt, draft, members));
+    expect(parsed.items).toEqual([
+      { name: "맥주", price: 600, quantity: 2, unitPrice: 300 },
+      { name: "꼬치", price: 500, quantity: 3 },
+    ]);
+  });
+
+  it("builds a receipt typed in by hand", () => {
+    const receipt = { parsed: blankReceipt(), translated: {} };
+    const draft = {
+      ...toDraft(receipt),
+      storeName: "이치란",
+      date: "2026-05-03",
+      time: "19:20",
+      items: [{ name: "라멘", price: "1,180", quantity: "", isDiscount: false }],
+      paymentMethod: "cash" as const,
+    };
+    draft.amounts.total = "1180";
+    const { parsed, translated } = changesOf(applyDraft(receipt, draft, members));
+    expect(parsed.store.name).toBe("이치란");
+    expect(parsed.purchasedAt).toBe("2026-05-03T19:20:00+09:00");
+    expect(parsed.totals).toMatchObject({ total: 1180, paymentMethod: "cash" });
+    expect(parsed.warnings).toEqual([]);
+    expect(translated).toEqual({});
+  });
+
+  it("fills an empty total with the item sum minus the receipt-level discount", () => {
+    const receipt = { parsed: blankReceipt(), translated: {} };
+    const draft = toDraft(receipt);
+    draft.items = [{ name: "맥주", price: "600", quantity: "", isDiscount: false }];
+    draft.amounts.discount = "100";
+    expect(changesOf(applyDraft(receipt, draft, members)).parsed.totals.total).toBe(500);
+  });
+
+  it("explains what is wrong instead of saving", () => {
+    const receipt = familyMartReceipt();
+    const withDraft = (edit: (draft: ReturnType<typeof toDraft>) => void) => {
+      const draft = toDraft(receipt);
+      edit(draft);
+      return applyDraft(receipt, draft, members);
+    };
+    expect(withDraft((d) => (d.items[0].name = " "))).toMatchObject({ ok: false, error: expect.stringContaining("이름") });
+    expect(withDraft((d) => (d.items[0].price = "백엔"))).toMatchObject({ ok: false, error: expect.stringContaining("금액") });
+    expect(withDraft((d) => (d.items[0].quantity = "0"))).toMatchObject({ ok: false, error: expect.stringContaining("수량") });
+    expect(withDraft((d) => (d.amounts.total = "x"))).toMatchObject({ ok: false, error: expect.stringContaining("합계") });
+    expect(withDraft((d) => Object.assign(d, { date: "", time: "10:00" }))).toMatchObject({ ok: false, error: expect.stringContaining("날짜") });
+  });
+});

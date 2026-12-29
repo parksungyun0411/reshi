@@ -5,18 +5,20 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { db, type Member, type ReceiptRecord, type ReceiptSplit } from "@/lib/db/db";
-import { formatPurchasedAt, formatYen } from "@/lib/format";
-import type { ParsedTotals, PaymentMethod } from "@/lib/parser/types";
+import { itemLabel } from "@/lib/edit/receipt-edit";
+import { formatKrw, formatPurchasedAt, formatYen, PAYMENT_LABEL } from "@/lib/format";
+import type { ParsedTotals } from "@/lib/parser/types";
 import { computeShares, receiptTotal } from "@/lib/split/receipt-split";
+import { CATEGORIES, CATEGORY_LABEL, categoryOf, type Category } from "@/lib/stats/category";
 
-const PAYMENT_LABEL: Record<PaymentMethod, string> = {
-  cash: "현금",
-  credit: "신용카드",
-  emoney: "전자머니",
-  qr: "QR 결제",
-};
-
-function ConfidenceBadge({ confidence }: { confidence: number }) {
+function ConfidenceBadge({ confidence, edited }: { confidence: number; edited: boolean }) {
+  if (edited) {
+    return (
+      <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+        직접 수정함
+      </span>
+    );
+  }
   const percent = Math.round(confidence * 100);
   const [label, color] =
     confidence >= 0.8
@@ -31,7 +33,7 @@ function ConfidenceBadge({ confidence }: { confidence: number }) {
   );
 }
 
-function TotalsBlock({ totals }: { totals: ParsedTotals }) {
+function TotalsBlock({ totals, krwPer100Jpy }: { totals: ParsedTotals; krwPer100Jpy?: number }) {
   const rows: [string, number | undefined][] = [
     ["소계", totals.subtotal],
     ["할인", totals.discount],
@@ -55,6 +57,12 @@ function TotalsBlock({ totals }: { totals: ParsedTotals }) {
           <dt>합계</dt>
           <dd className="tabular-nums">{totals.total !== undefined ? formatYen(totals.total) : "미확인"}</dd>
         </div>
+        {totals.total !== undefined && krwPer100Jpy !== undefined && (
+          <div className="flex justify-between text-slate-600">
+            <dt>원화 환산</dt>
+            <dd className="tabular-nums">{formatKrw(totals.total, krwPer100Jpy)}</dd>
+          </div>
+        )}
         {totals.paid !== undefined && (
           <div className="flex justify-between text-slate-600">
             <dt>받은 금액</dt>
@@ -140,7 +148,7 @@ function SplitEditor({ receipt, members }: { receipt: ReceiptRecord; members: Me
             item.isDiscount ? null : (
               <li key={index} className="text-sm">
                 <div className="flex justify-between gap-3">
-                  <span className="min-w-0 truncate">{receipt.translated[item.name] ?? item.name}</span>
+                  <span className="min-w-0 truncate">{itemLabel(item, receipt.translated)}</span>
                   <span className="shrink-0 tabular-nums text-slate-600">{formatYen(item.price)}</span>
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -236,7 +244,7 @@ export default function ReceiptPage() {
               <p className="text-sm text-slate-500">{store.name}</p>
             )}
           </div>
-          <ConfidenceBadge confidence={parsed.confidence} />
+          <ConfidenceBadge confidence={parsed.confidence} edited={receipt.editedAt !== undefined} />
         </div>
         <dl className="mt-3 space-y-1 text-sm text-slate-600">
           <div>
@@ -270,6 +278,26 @@ export default function ReceiptPage() {
             Google 지도에서 보기
           </a>
         )}
+        <div className="mt-3 flex items-center gap-2">
+          <select
+            aria-label="카테고리"
+            value={categoryOf(receipt)}
+            onChange={(e) => void db.receipts.update(receipt.id, { category: e.target.value as Category })}
+            className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+          >
+            {CATEGORIES.map((category) => (
+              <option key={category} value={category}>
+                {CATEGORY_LABEL[category]}
+              </option>
+            ))}
+          </select>
+          <Link
+            href={`/receipts/${receipt.id}/edit`}
+            className="shrink-0 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white"
+          >
+            내용 수정
+          </Link>
+        </div>
       </section>
 
       {parsed.warnings.length > 0 && (
@@ -313,7 +341,7 @@ export default function ReceiptPage() {
               {parsed.items.map((item, index) => (
                 <tr key={index} className="border-t border-slate-100 align-top">
                   <td className={`px-4 py-2.5 ${item.isDiscount ? "pl-8 text-red-600" : ""}`}>
-                    <span className="break-words">{label(item.name)}</span>
+                    <span className="break-words">{showOriginal ? item.name : itemLabel(item, translated)}</span>
                     <span className="ml-1.5 space-x-1 whitespace-nowrap text-xs text-slate-500">
                       {item.quantity !== undefined && (
                         <span>
@@ -335,7 +363,7 @@ export default function ReceiptPage() {
         )}
       </section>
 
-      <TotalsBlock totals={totals} />
+      <TotalsBlock totals={totals} krwPer100Jpy={trip?.krwPer100Jpy} />
 
       {trip && trip.members.length > 0 ? (
         <SplitEditor receipt={receipt} members={trip.members} />
@@ -343,14 +371,16 @@ export default function ReceiptPage() {
         <p className="text-sm text-slate-500">이 영수증이 속한 여행을 찾을 수 없어 N빵을 할 수 없습니다.</p>
       )}
 
-      <details className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
-        <summary className="cursor-pointer font-medium">영수증 사진 / 인식 원문</summary>
-        {/* eslint-disable-next-line @next/next/no-img-element -- local data URL, nothing for next/image to optimize */}
-        <img src={receipt.imageDataUrl} alt="영수증 사진" className="mt-3 w-full rounded-lg" />
-        <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-          {parsed.rawLines.join("\n")}
-        </pre>
-      </details>
+      {receipt.imageDataUrl && (
+        <details className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+          <summary className="cursor-pointer font-medium">영수증 사진 / 인식 원문</summary>
+          {/* eslint-disable-next-line @next/next/no-img-element -- local data URL, nothing for next/image to optimize */}
+          <img src={receipt.imageDataUrl} alt="영수증 사진" className="mt-3 w-full rounded-lg" />
+          <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+            {parsed.rawLines.join("\n")}
+          </pre>
+        </details>
+      )}
 
       <p className="text-center text-sm text-slate-500">
         합계 {formatYen(receiptTotal(parsed))} ·{" "}

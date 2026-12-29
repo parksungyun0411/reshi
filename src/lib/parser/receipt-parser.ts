@@ -322,7 +322,13 @@ function parseTotals(lines: string[]): TotalsResult {
 
 const near = (a: number, b: number | undefined) => b !== undefined && Math.abs(a - b) <= 1;
 
-function score(store: ParsedStore, purchasedAt: string | undefined, items: ParsedItem[], totals: ParsedTotals) {
+/** Cross-check the amounts and the header. Also run again after the user corrects a receipt. */
+export function scoreReceipt(
+  store: ParsedStore,
+  purchasedAt: string | undefined,
+  items: ParsedItem[],
+  totals: ParsedTotals,
+) {
   const warnings: string[] = [];
   let confidence = 0;
 
@@ -395,7 +401,7 @@ export function parseReceipt(ocr: OcrResult): ParsedReceipt {
     usesReducedTax && !item.isDiscount ? { ...item, taxRate: reduced ? 8 : 10 } : item,
   );
 
-  const { confidence, warnings } = score(store, purchasedAt, items, totals);
+  const { confidence, warnings } = scoreReceipt(store, purchasedAt, items, totals);
   for (const text of body.unreadable) warnings.push(`금액을 읽지 못한 줄이 있습니다: ${text}`);
 
   return { store, purchasedAt, items, totals, currency: "JPY", confidence, warnings, rawLines };

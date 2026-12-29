@@ -4,6 +4,8 @@ export type PaymentMethod = "cash" | "credit" | "emoney" | "qr";
 
 export interface ParsedItem {
   name: string;
+  /** Korean name typed by the user; shown instead of the translation. */
+  label?: string;
   price: number;
   quantity?: number;
   unitPrice?: number;

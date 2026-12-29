@@ -4,9 +4,11 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { db, type ReceiptRecord, type Trip } from "@/lib/db/db";
-import { formatPurchasedAt, formatYen } from "@/lib/format";
-import { computeShares, receiptTotal } from "@/lib/split/receipt-split";
+import { itemsCsv, receiptsCsv } from "@/lib/export/csv";
+import { formatKrw, formatPurchasedAt, formatYen } from "@/lib/format";
+import { receiptShares, receiptTotal } from "@/lib/split/receipt-split";
 import { settle } from "@/lib/split/split";
+import { RateEditor } from "./rate-editor";
 
 interface MemberSummary {
   id: string;
@@ -24,8 +26,7 @@ function summarize(trip: Trip, receipts: ReceiptRecord[]) {
   let unpaidCount = 0;
 
   for (const receipt of receipts) {
-    // A receipt nobody has split yet is shared equally by default.
-    const shares = receipt.split?.shares ?? computeShares(receipt.parsed, "equal", {}, memberIds);
+    const shares = receiptShares(receipt, memberIds);
     const payer = summaries.find((s) => s.id === receipt.split?.paidBy);
     for (const summary of summaries) {
       const share = shares[summary.id] ?? 0;
@@ -41,6 +42,15 @@ function summarize(trip: Trip, receipts: ReceiptRecord[]) {
     }
   }
   return { summaries, transfers: settle(balances), unpaidCount };
+}
+
+function download(fileName: string, csv: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export default function TripPage() {
@@ -79,7 +89,9 @@ export default function TripPage() {
       <section className="rounded-2xl bg-teal-700 p-4 text-white">
         <p className="text-sm text-teal-100">여행 총 지출</p>
         <p className="mt-1 text-3xl font-bold tabular-nums">{formatYen(tripTotal)}</p>
-        <p className="mt-1 text-sm text-teal-100">영수증 {receipts.length}장</p>
+        <p className="mt-1 text-sm text-teal-100">
+          {trip.krwPer100Jpy !== undefined && `${formatKrw(tripTotal, trip.krwPer100Jpy)} · `}영수증 {receipts.length}장
+        </p>
       </section>
 
       <Link
@@ -119,7 +131,12 @@ export default function TripPage() {
                 <span>
                   {nameOf(transfer.from)} → {nameOf(transfer.to)}
                 </span>
-                <span className="font-semibold tabular-nums">{formatYen(transfer.amount)}</span>
+                <span className="text-right tabular-nums">
+                  <span className="font-semibold">{formatYen(transfer.amount)}</span>
+                  {trip.krwPer100Jpy !== undefined && (
+                    <span className="block text-xs text-slate-500">{formatKrw(transfer.amount, trip.krwPer100Jpy)}</span>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
@@ -131,6 +148,8 @@ export default function TripPage() {
           </p>
         )}
       </section>
+
+      <RateEditor key={trip.id} trip={trip} />
 
       <section>
         <h2 className="mb-2 font-semibold">영수증</h2>
@@ -162,6 +181,34 @@ export default function TripPage() {
           </ul>
         )}
       </section>
+
+      {receipts.length > 0 && (
+        <section>
+          <h2 className="mb-2 font-semibold">통계와 내보내기</h2>
+          <div className="grid grid-cols-3 gap-2 text-center text-sm font-medium text-slate-700">
+            <Link
+              href={`/trips/${trip.id}/stats`}
+              className="rounded-xl border border-slate-300 bg-white py-3 active:bg-slate-50"
+            >
+              지출 통계
+            </Link>
+            <button
+              type="button"
+              onClick={() => download(`${trip.name}-영수증.csv`, receiptsCsv(trip, receipts))}
+              className="rounded-xl border border-slate-300 bg-white py-3 active:bg-slate-50"
+            >
+              영수증 CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => download(`${trip.name}-품목.csv`, itemsCsv(receipts))}
+              className="rounded-xl border border-slate-300 bg-white py-3 active:bg-slate-50"
+            >
+              품목 CSV
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

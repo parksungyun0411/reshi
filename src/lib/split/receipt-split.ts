@@ -1,3 +1,4 @@
+import type { ReceiptRecord } from "../db/db";
 import type { ParsedReceipt } from "../parser/types";
 import { splitByItems, splitEqual, type Shares } from "./split";
 
@@ -30,4 +31,9 @@ export function computeShares(
 
   const itemsTotal = parsed.items.reduce((sum, item) => sum + item.price, 0);
   return splitByItems(parsed.items, effective, total - itemsTotal, memberIds);
+}
+
+/** Saved shares, or an equal split for a receipt nobody has split yet. */
+export function receiptShares({ parsed, split }: Pick<ReceiptRecord, "parsed" | "split">, memberIds: string[]): Shares {
+  return split?.shares ?? computeShares(parsed, "equal", {}, memberIds);
 }
