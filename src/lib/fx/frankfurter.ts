@@ -1,3 +1,5 @@
+import { fetchJson } from "../fetch-json";
+
 const ENDPOINT = "https://api.frankfurter.dev/v1";
 
 export interface FxRate {
@@ -14,8 +16,8 @@ interface FrankfurterResponse {
 
 /** European Central Bank reference rate (no API key). `date` is `YYYY-MM-DD`, or omitted for the latest rate. */
 export async function fetchJpyKrwRate(date?: string): Promise<FxRate> {
-  const res = await fetch(`${ENDPOINT}/${date ?? "latest"}?base=JPY&symbols=KRW&amount=100`);
-  const body = (await res.json().catch(() => null)) as FrankfurterResponse | null;
+  const url = `${ENDPOINT}/${date ?? "latest"}?base=JPY&symbols=KRW&amount=100`;
+  const { res, body } = await fetchJson<FrankfurterResponse>("환율", url);
   if (!res.ok) {
     throw new Error(`환율 조회 실패 (${res.status}): ${body?.message ?? res.statusText}`);
   }

@@ -29,7 +29,7 @@ describe("takeRateLimit", () => {
     expect(takeRateLimit(from("198.51.100.2, 192.0.2.1"), 0)).toBe(600);
   });
 
-  it.each(["", "abc", "0"])("falls back to 30 requests when the setting is %j", (value) => {
+  it.each(["", "abc", "0", "-5"])("falls back to 30 requests when the setting is %j", (value) => {
     vi.stubEnv("ANALYZE_RATE_LIMIT", value);
     for (let i = 0; i < 30; i++) expect(takeRateLimit(request(), 0)).toBeNull();
     expect(takeRateLimit(request(), 0)).toBe(600);

@@ -1,3 +1,4 @@
+import { fetchJson } from "../fetch-json";
 import type { OcrProvider } from "./provider";
 import type { BBox, OcrLine, OcrResult, OcrWord } from "./types";
 
@@ -124,7 +125,8 @@ export class GoogleVisionOcrProvider implements OcrProvider {
   constructor(private readonly apiKey: string) {}
 
   async recognize(image: Buffer): Promise<OcrResult> {
-    const res = await fetch(`${ENDPOINT}?key=${encodeURIComponent(this.apiKey)}`, {
+    const url = `${ENDPOINT}?key=${encodeURIComponent(this.apiKey)}`;
+    const { res, body } = await fetchJson<VisionResponse>("Google Vision", url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -138,7 +140,6 @@ export class GoogleVisionOcrProvider implements OcrProvider {
       }),
     });
 
-    const body = (await res.json().catch(() => null)) as VisionResponse | null;
     if (!res.ok) {
       throw new Error(`Google Vision 요청 실패 (${res.status}): ${body?.error?.message ?? res.statusText}`);
     }

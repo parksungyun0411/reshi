@@ -1,3 +1,4 @@
+import { fetchJson } from "../fetch-json";
 import type { TranslateProvider } from "./provider";
 
 const ENDPOINT = "https://translation.googleapis.com/language/translate/v2";
@@ -13,13 +14,13 @@ export class GoogleTranslateProvider implements TranslateProvider {
   async translateBatch(texts: string[], from: "ja", to: "ko"): Promise<string[]> {
     if (texts.length === 0) return [];
 
-    const res = await fetch(`${ENDPOINT}?key=${encodeURIComponent(this.apiKey)}`, {
+    const url = `${ENDPOINT}?key=${encodeURIComponent(this.apiKey)}`;
+    const { res, body } = await fetchJson<TranslateResponse>("Google Translate", url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ q: texts, source: from, target: to, format: "text" }),
     });
 
-    const body = (await res.json().catch(() => null)) as TranslateResponse | null;
     if (!res.ok || body?.error) {
       throw new Error(`Google Translate 요청 실패 (${res.status}): ${body?.error?.message ?? res.statusText}`);
     }

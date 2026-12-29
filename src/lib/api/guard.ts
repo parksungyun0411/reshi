@@ -18,12 +18,13 @@ function clientIp(request: Request): string {
 }
 
 /**
- * Fixed 10-minute window per IP, `ANALYZE_RATE_LIMIT` requests (default 30).
+ * Fixed 10-minute window per IP, `ANALYZE_RATE_LIMIT` requests (30 unless it is a number of 1 or more).
  * Returns the seconds to wait when the limit is used up, otherwise null.
  * The counts live in this process only: every serverless instance counts on its own.
  */
 export function takeRateLimit(request: Request, now = Date.now()): number | null {
-  const limit = Number(process.env.ANALYZE_RATE_LIMIT) || DEFAULT_LIMIT;
+  const configured = Number(process.env.ANALYZE_RATE_LIMIT);
+  const limit = configured >= 1 ? configured : DEFAULT_LIMIT;
   const ip = clientIp(request);
   let entry = hits.get(ip);
   if (!entry || entry.resetAt <= now) {

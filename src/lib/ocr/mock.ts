@@ -21,7 +21,7 @@ export class MockOcrProvider implements OcrProvider {
   private readonly fixture: string;
 
   constructor(fixture?: string | null) {
-    this.fixture = fixture && fixture in FIXTURES ? fixture : DEFAULT_MOCK_FIXTURE;
+    this.fixture = fixture && Object.hasOwn(FIXTURES, fixture) ? fixture : DEFAULT_MOCK_FIXTURE;
   }
 
   async recognize(): Promise<OcrResult> {

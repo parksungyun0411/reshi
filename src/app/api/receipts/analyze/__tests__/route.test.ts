@@ -36,6 +36,12 @@ describe("POST /api/receipts/analyze in mock mode", () => {
     expect(json.provider).toEqual({ ocr: "mock", translate: "mock" });
   });
 
+  it.each(["nope", "toString"])("uses the default sample for the unknown name %j", async (name) => {
+    const { parsed } = await (await analyze(jpeg(), { "x-mock-fixture": name })).json();
+    expect(parsed).toEqual((await (await analyze(jpeg())).json()).parsed);
+    expect(parsed.items.length).toBeGreaterThan(0);
+  });
+
   it.each([
     ["no image", null, 400],
     ["an empty file", jpeg(""), 400],
