@@ -210,7 +210,7 @@ export function EditForm({ receipt, memberIds }: EditFormProps) {
           </select>
         </label>
         <p className="text-xs text-slate-500">
-          N빵과 여행 총 지출은 합계를 기준으로 계산합니다. 합계를 비워 두면 품목 합계에서 전체 할인을 뺀 값으로
+          나눠 내기와 여행 총 지출은 합계를 기준으로 계산합니다. 합계를 비워 두면 품목 합계에서 전체 할인을 뺀 값으로
           채웁니다.
         </p>
       </section>

@@ -114,7 +114,7 @@ function SplitEditor({ receipt, members }: { receipt: ReceiptRecord; members: Me
 
   return (
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-      <h2 className="font-semibold">N빵</h2>
+      <h2 className="font-semibold">나눠 내기</h2>
 
       <label className="block text-sm">
         <span className="mb-1 block text-slate-600">결제한 사람</span>
@@ -368,7 +368,7 @@ export default function ReceiptPage() {
       {trip && trip.members.length > 0 ? (
         <SplitEditor receipt={receipt} members={trip.members} />
       ) : (
-        <p className="text-sm text-slate-500">이 영수증이 속한 여행을 찾을 수 없어 N빵을 할 수 없습니다.</p>
+        <p className="text-sm text-slate-500">이 영수증이 속한 여행을 찾을 수 없어 나눠 내기를 할 수 없습니다.</p>
       )}
 
       {receipt.imageDataUrl && (
