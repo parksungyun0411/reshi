@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasAccess, readBody, takeRateLimit } from "@/lib/api/guard";
 import { getOcrProvider, getOcrProviderName, type OcrProvider } from "@/lib/ocr/provider";
 import { parseReceipt } from "@/lib/parser/receipt-parser";
 import {
@@ -11,6 +12,8 @@ import {
 export const runtime = "nodejs";
 
 const MAX_BYTES = 8 * 1024 * 1024;
+// room for the multipart boundaries and headers around the image
+const MAX_BODY_BYTES = MAX_BYTES + 64 * 1024;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const HEIC_MIME = new Set(["image/heic", "image/heif"]);
 
@@ -19,9 +22,24 @@ function error(message: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  // counted before the code check so that guessing codes is limited too
+  const retryAfter = takeRateLimit(request);
+  if (retryAfter !== null) {
+    const response = error("요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.", 429);
+    response.headers.set("Retry-After", String(retryAfter));
+    return response;
+  }
+  if (!hasAccess(request)) {
+    return error("접근 코드가 필요합니다.", 401);
+  }
+
   let form: FormData;
   try {
-    form = await request.formData();
+    const body = await readBody(request, MAX_BODY_BYTES);
+    if (!body) return error("이미지는 8MB 이하여야 합니다.", 413);
+    form = await new Response(body, {
+      headers: { "content-type": request.headers.get("content-type") ?? "" },
+    }).formData();
   } catch {
     return error("multipart/form-data 형식으로 image 파일을 보내 주세요.", 400);
   }

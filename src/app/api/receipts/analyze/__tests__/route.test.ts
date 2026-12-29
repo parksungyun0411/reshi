@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearRateLimit } from "@/lib/api/guard";
 import { clearTranslationCache } from "@/lib/translate/provider";
 import { POST } from "../route";
 
@@ -12,9 +13,12 @@ const jpeg = (content = "photo") => new File([content], "receipt.jpg", { type: "
 
 beforeEach(() => {
   clearTranslationCache();
+  clearRateLimit();
   vi.stubEnv("OCR_PROVIDER", "mock");
   vi.stubEnv("TRANSLATE_PROVIDER", "mock");
   vi.stubEnv("GOOGLE_CLOUD_API_KEY", "");
+  vi.stubEnv("ANALYZE_ACCESS_CODE", "");
+  vi.stubEnv("ANALYZE_RATE_LIMIT", "");
 });
 
 afterEach(() => {
@@ -42,6 +46,40 @@ describe("POST /api/receipts/analyze in mock mode", () => {
     const response = await analyze(file);
     expect(response.status).toBe(status);
     expect((await response.json()).error).toEqual(expect.any(String));
+  });
+});
+
+describe("POST /api/receipts/analyze protection", () => {
+  it("asks for the access code when one is configured", async () => {
+    vi.stubEnv("ANALYZE_ACCESS_CODE", "trip-code");
+    expect((await analyze(jpeg())).status).toBe(401);
+    expect((await analyze(jpeg(), { "x-access-code": "wrong" })).status).toBe(401);
+    expect((await analyze(jpeg(), { "x-access-code": "trip-code" })).status).toBe(200);
+  });
+
+  it("limits requests per IP, counting wrong codes too", async () => {
+    vi.stubEnv("ANALYZE_ACCESS_CODE", "trip-code");
+    vi.stubEnv("ANALYZE_RATE_LIMIT", "2");
+    const ip = { "x-forwarded-for": "192.0.2.1" };
+    expect((await analyze(jpeg(), { ...ip, "x-access-code": "a" })).status).toBe(401);
+    expect((await analyze(jpeg(), { ...ip, "x-access-code": "b" })).status).toBe(401);
+    const limited = await analyze(jpeg(), { ...ip, "x-access-code": "trip-code" });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+  });
+
+  it("never reaches Google without the code", async () => {
+    vi.stubEnv("OCR_PROVIDER", "google");
+    vi.stubEnv("GOOGLE_CLOUD_API_KEY", "test-key");
+    vi.stubEnv("ANALYZE_ACCESS_CODE", "trip-code");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await analyze(jpeg())).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a body far over the limit before parsing it", async () => {
+    expect((await analyze(jpeg("x".repeat(9 * 1024 * 1024)))).status).toBe(413);
   });
 });
 

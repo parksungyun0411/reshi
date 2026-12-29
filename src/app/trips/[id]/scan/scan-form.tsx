@@ -9,6 +9,7 @@ import type { ParsedReceipt } from "@/lib/parser/types";
 
 const MAX_EDGE = 1600;
 const JPEG_QUALITY = 0.85;
+const ACCESS_CODE_KEY = "reshi:access-code";
 
 type Status = "idle" | "resizing" | "analyzing" | "saving";
 
@@ -83,6 +84,8 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
   const [fixture, setFixture] = useState(defaultFixture);
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState("");
 
   async function analyze(prepare: () => Promise<{ blob: Blob; dataUrl: string }>) {
     setError("");
@@ -93,17 +96,31 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
       setStatus("analyzing");
       const body = new FormData();
       body.append("image", blob, "receipt.jpg");
+      const headers = new Headers();
+      if (mockFixtures) headers.set("x-mock-fixture", fixture);
+      const accessCode = code || localStorage.getItem(ACCESS_CODE_KEY);
+      if (accessCode) headers.set("x-access-code", encodeURIComponent(accessCode));
       const response = await fetch("/api/receipts/analyze", {
         method: "POST",
         body,
-        headers: mockFixtures ? { "x-mock-fixture": fixture } : undefined,
+        headers,
       }).catch(() => {
         throw new Error("서버에 연결할 수 없습니다. 인터넷 연결을 확인하거나 아래에서 직접 입력해 주세요.");
       });
+      if (response.status === 401) {
+        setNeedsCode(true);
+        throw new Error(
+          accessCode
+            ? "접근 코드가 맞지 않습니다. 다시 적은 뒤 사진을 골라 주세요."
+            : "이 서버는 접근 코드가 필요합니다. 아래에 적은 뒤 사진을 다시 골라 주세요.",
+        );
+      }
       const json = (await response.json().catch(() => null)) as (AnalyzeResponse & { error?: string }) | null;
       if (!response.ok || !json?.parsed) {
         throw new Error(json?.error ?? `영수증 분석에 실패했습니다. (${response.status})`);
       }
+
+      if (code) localStorage.setItem(ACCESS_CODE_KEY, code);
 
       setStatus("saving");
       const id = newId();
@@ -202,6 +219,20 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
           className="sr-only"
         />
       </label>
+
+      {needsCode && (
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">접근 코드</span>
+          <input
+            type="password"
+            autoComplete="off"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            disabled={busy}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+          />
+        </label>
+      )}
 
       {busy && (
         <p role="status" className="rounded-xl bg-slate-100 p-4 text-center text-sm text-slate-700">
