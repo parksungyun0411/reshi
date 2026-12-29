@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "./globals.css";
+import { Offline } from "./offline";
 
 export const metadata: Metadata = {
   title: "reshi - 일본 영수증 스캐너",
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <span className="ml-2 text-xs text-slate-500">일본 영수증 스캐너</span>
           </div>
         </header>
+        <Offline />
         <main className="mx-auto max-w-md px-4 pb-16 pt-4">{children}</main>
       </body>
     </html>
