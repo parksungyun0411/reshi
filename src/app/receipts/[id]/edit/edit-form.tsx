@@ -30,9 +30,11 @@ const INPUT = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text
 interface EditFormProps {
   receipt: ReceiptRecord;
   memberIds: string[];
+  /** Given when `receipt` is a blank one that is not stored yet: only saving stores it. */
+  onDiscard?: () => void;
 }
 
-export function EditForm({ receipt, memberIds }: EditFormProps) {
+export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
   const router = useRouter();
   const [draft, setDraft] = useState(() => toDraft(receipt));
   const [error, setError] = useState("");
@@ -52,8 +54,10 @@ export function EditForm({ receipt, memberIds }: EditFormProps) {
       setError(result.error);
       return;
     }
+    const changes = { ...result.changes, editedAt: Date.now() };
     try {
-      await db.receipts.update(receipt.id, { ...result.changes, editedAt: Date.now() });
+      if (onDiscard) await db.receipts.put({ ...receipt, ...changes });
+      else await db.receipts.update(receipt.id, changes);
       router.replace(`/receipts/${receipt.id}`);
     } catch {
       setError(SAVE_FAILED);
@@ -65,10 +69,16 @@ export function EditForm({ receipt, memberIds }: EditFormProps) {
   return (
     <form onSubmit={save} autoComplete="off" className="space-y-4">
       <div>
-        <Link href={`/receipts/${receipt.id}`} className="text-sm text-teal-700">
-          ← 저장하지 않고 돌아가기
-        </Link>
-        <h1 className="mt-2 text-xl font-bold">영수증 내용 수정</h1>
+        {onDiscard ? (
+          <button type="button" onClick={onDiscard} className="text-sm text-teal-700">
+            ← 저장하지 않고 돌아가기
+          </button>
+        ) : (
+          <Link href={`/receipts/${receipt.id}`} className="text-sm text-teal-700">
+            ← 저장하지 않고 돌아가기
+          </Link>
+        )}
+        <h1 className="mt-2 text-xl font-bold">{onDiscard ? "영수증 직접 입력" : "영수증 내용 수정"}</h1>
       </div>
 
       <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm">

@@ -348,6 +348,16 @@ export default function ReceiptPage() {
           <p className="p-4 text-sm text-slate-500">읽어 낸 품목이 없습니다.</p>
         ) : (
           <table className="mt-2 w-full text-sm">
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="sr-only">품목</span>
+                </th>
+                <th scope="col">
+                  <span className="sr-only">금액</span>
+                </th>
+              </tr>
+            </thead>
             <tbody>
               {parsed.items.map((item, index) => (
                 <tr key={index} className="border-t border-slate-100 align-top">

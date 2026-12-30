@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ChangeEvent } from "react";
 import { Missing } from "@/app/missing";
-import { db, newId, SAVE_FAILED } from "@/lib/db/db";
+import { EditForm } from "@/app/receipts/[id]/edit/edit-form";
+import { db, newId, SAVE_FAILED, type ReceiptRecord } from "@/lib/db/db";
 import { blankReceipt } from "@/lib/edit/receipt-edit";
 import type { ParsedReceipt } from "@/lib/parser/types";
 
@@ -89,6 +90,7 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
   const [fixture, setFixture] = useState(defaultFixture);
   const [needsCode, setNeedsCode] = useState(false);
   const [code, setCode] = useState("");
+  const [blank, setBlank] = useState<ReceiptRecord | null>(null);
 
   async function analyze(prepare: () => Promise<{ blob: Blob; dataUrl: string }>) {
     setError("");
@@ -146,24 +148,17 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
     }
   }
 
-  async function enterByHand() {
-    const id = newId();
+  function enterByHand() {
     setError("");
-    setStatus("saving");
-    try {
-      await db.receipts.add({
-        id,
-        tripId,
-        imageDataUrl: "",
-        parsed: blankReceipt(),
-        translated: {},
-        createdAt: Date.now(),
-      });
-      router.replace(`/receipts/${id}/edit`);
-    } catch {
-      setStatus("idle");
-      setError(SAVE_FAILED);
-    }
+    setBlank({
+      id: newId(),
+      tripId,
+      imageDataUrl: "",
+      parsed: blankReceipt(),
+      translated: {},
+      createdAt: Date.now(),
+    });
+    window.scrollTo(0, 0);
   }
 
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -180,6 +175,9 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
   // A receipt saved under an unknown trip would not show up in any list.
   if (trip === null) {
     return <Missing>여행을 찾을 수 없습니다.</Missing>;
+  }
+  if (blank) {
+    return <EditForm receipt={blank} memberIds={trip.members.map((m) => m.id)} onDiscard={() => setBlank(null)} />;
   }
 
   return (
@@ -280,7 +278,7 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
 
       <button
         type="button"
-        onClick={() => void enterByHand()}
+        onClick={enterByHand}
         disabled={busy}
         className="w-full rounded-xl border border-slate-300 bg-white py-3 text-sm font-medium text-slate-700 disabled:opacity-50"
       >
