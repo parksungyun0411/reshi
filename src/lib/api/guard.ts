@@ -28,9 +28,11 @@ export function takeRateLimit(request: Request, now = Date.now()): number | null
   const ip = clientIp(request);
   let entry = hits.get(ip);
   if (!entry || entry.resetAt <= now) {
-    if (hits.size >= MAX_TRACKED_IPS) {
-      for (const [key, value] of hits) if (value.resetAt <= now) hits.delete(key);
-      if (hits.size >= MAX_TRACKED_IPS) hits.clear();
+    // Entries sit in the order their window started: drop the ended ones, then the oldest if still full.
+    hits.delete(ip);
+    for (const [key, { resetAt }] of hits) {
+      if (resetAt > now && hits.size < MAX_TRACKED_IPS) break;
+      hits.delete(key);
     }
     entry = { count: 0, resetAt: now + WINDOW_MS };
     hits.set(ip, entry);

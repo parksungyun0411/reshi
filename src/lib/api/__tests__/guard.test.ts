@@ -29,6 +29,16 @@ describe("takeRateLimit", () => {
     expect(takeRateLimit(from("198.51.100.2, 192.0.2.1"), 0)).toBe(600);
   });
 
+  it("forgets the oldest IP, not every count, when it tracks too many", () => {
+    vi.stubEnv("ANALYZE_RATE_LIMIT", "1");
+    for (let i = 0; i < 9_999; i++) takeRateLimit(from(`old-${i}`), 0);
+    expect(takeRateLimit(from("192.0.2.1"), 1000)).toBeNull();
+    for (let i = 0; i < 100; i++) takeRateLimit(from(`new-${i}`), 2000);
+    expect(takeRateLimit(from("192.0.2.1"), 3000)).toBe(598);
+    expect(takeRateLimit(from("old-100"), 3000)).toBe(597);
+    expect(takeRateLimit(from("old-0"), 3000)).toBeNull();
+  });
+
   it.each(["", "abc", "0", "-5"])("falls back to 30 requests when the setting is %j", (value) => {
     vi.stubEnv("ANALYZE_RATE_LIMIT", value);
     for (let i = 0; i < 30; i++) expect(takeRateLimit(request(), 0)).toBeNull();
