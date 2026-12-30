@@ -1,9 +1,11 @@
 "use client";
 
+import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ChangeEvent } from "react";
-import { db, newId } from "@/lib/db/db";
+import { Missing } from "@/app/missing";
+import { db, newId, SAVE_FAILED } from "@/lib/db/db";
 import { blankReceipt } from "@/lib/edit/receipt-edit";
 import type { ParsedReceipt } from "@/lib/parser/types";
 
@@ -81,6 +83,7 @@ interface ScanFormProps {
 
 export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps) {
   const router = useRouter();
+  const trip = useLiveQuery(async () => (await db.trips.get(tripId)) ?? null, [tripId]);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
   const [fixture, setFixture] = useState(defaultFixture);
@@ -124,14 +127,18 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
 
       setStatus("saving");
       const id = newId();
-      await db.receipts.add({
-        id,
-        tripId,
-        imageDataUrl: dataUrl,
-        parsed: json.parsed,
-        translated: json.translated,
-        createdAt: Date.now(),
-      });
+      await db.receipts
+        .add({
+          id,
+          tripId,
+          imageDataUrl: dataUrl,
+          parsed: json.parsed,
+          translated: json.translated,
+          createdAt: Date.now(),
+        })
+        .catch(() => {
+          throw new Error(SAVE_FAILED);
+        });
       router.replace(`/receipts/${id}`);
     } catch (cause) {
       setStatus("idle");
@@ -141,15 +148,22 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
 
   async function enterByHand() {
     const id = newId();
-    await db.receipts.add({
-      id,
-      tripId,
-      imageDataUrl: "",
-      parsed: blankReceipt(),
-      translated: {},
-      createdAt: Date.now(),
-    });
-    router.replace(`/receipts/${id}/edit`);
+    setError("");
+    setStatus("saving");
+    try {
+      await db.receipts.add({
+        id,
+        tripId,
+        imageDataUrl: "",
+        parsed: blankReceipt(),
+        translated: {},
+        createdAt: Date.now(),
+      });
+      router.replace(`/receipts/${id}/edit`);
+    } catch {
+      setStatus("idle");
+      setError(SAVE_FAILED);
+    }
   }
 
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -159,6 +173,14 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
   }
 
   const busy = status !== "idle";
+
+  if (trip === undefined) {
+    return <p className="text-sm text-slate-500">불러오는 중...</p>;
+  }
+  // A receipt saved under an unknown trip would not show up in any list.
+  if (trip === null) {
+    return <Missing>여행을 찾을 수 없습니다.</Missing>;
+  }
 
   return (
     <div className="space-y-5">
@@ -204,21 +226,32 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
         </div>
       )}
 
-      <label
-        className={`block rounded-2xl bg-teal-700 py-10 text-center text-lg font-semibold text-white ${
-          busy ? "pointer-events-none opacity-50" : "cursor-pointer"
-        }`}
-      >
-        영수증 촬영 / 사진 선택
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={onFileChange}
-          disabled={busy}
-          className="sr-only"
-        />
-      </label>
+      {/* Phones open the camera right away for `capture`, so picking a saved photo needs its own input. */}
+      <div className="grid grid-cols-2 gap-2">
+        {(
+          [
+            ["촬영하기", "environment"],
+            ["사진 고르기", undefined],
+          ] as const
+        ).map(([text, capture]) => (
+          <label
+            key={text}
+            className={`relative rounded-2xl bg-teal-700 py-10 text-center text-lg font-semibold text-white outline-offset-2 outline-teal-700 focus-within:outline-2 ${
+              busy ? "pointer-events-none opacity-50" : "cursor-pointer"
+            }`}
+          >
+            {text}
+            <input
+              type="file"
+              accept="image/*"
+              capture={capture}
+              onChange={onFileChange}
+              disabled={busy}
+              className="sr-only"
+            />
+          </label>
+        ))}
+      </div>
 
       {needsCode && (
         <label className="block text-sm">

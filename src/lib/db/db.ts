@@ -57,6 +57,9 @@ db.version(1).stores({
   receipts: "id, tripId, createdAt",
 });
 
+/** Shown when IndexedDB refuses a write, for example because the phone is out of space. */
+export const SAVE_FAILED = "저장하지 못했습니다. 기기의 저장 공간을 확인한 뒤 다시 시도해 주세요.";
+
 /** `crypto.randomUUID` needs a secure context, which a phone on the LAN dev server (http) is not. */
 export function newId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();

@@ -3,6 +3,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { Missing } from "@/app/missing";
 import { db, type ReceiptRecord, type Trip } from "@/lib/db/db";
 import { itemsCsv, receiptsCsv } from "@/lib/export/csv";
 import { formatKrw, formatPurchasedAt, formatYen } from "@/lib/format";
@@ -62,14 +63,7 @@ export default function TripPage() {
     return <p className="text-sm text-slate-500">불러오는 중...</p>;
   }
   if (trip === null) {
-    return (
-      <div className="space-y-3">
-        <p>여행을 찾을 수 없습니다.</p>
-        <Link href="/" className="text-teal-700 underline">
-          여행 목록으로
-        </Link>
-      </div>
-    );
+    return <Missing>여행을 찾을 수 없습니다.</Missing>;
   }
 
   const tripTotal = receipts.reduce((sum, receipt) => sum + receiptTotal(receipt.parsed), 0);

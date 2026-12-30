@@ -4,7 +4,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { db, type Member, type ReceiptRecord, type ReceiptSplit } from "@/lib/db/db";
+import { Missing } from "@/app/missing";
+import { db, SAVE_FAILED, type Member, type ReceiptRecord, type ReceiptSplit } from "@/lib/db/db";
 import { itemLabel } from "@/lib/edit/receipt-edit";
 import { formatKrw, formatPurchasedAt, formatYen, PAYMENT_LABEL } from "@/lib/format";
 import type { ParsedTotals } from "@/lib/parser/types";
@@ -86,7 +87,13 @@ function TotalsBlock({ totals, krwPer100Jpy }: { totals: ParsedTotals; krwPer100
   );
 }
 
-function SplitEditor({ receipt, members }: { receipt: ReceiptRecord; members: Member[] }) {
+interface SplitEditorProps {
+  receipt: ReceiptRecord;
+  members: Member[];
+  onSave: (changes: { split: ReceiptSplit }) => void;
+}
+
+function SplitEditor({ receipt, members, onSave }: SplitEditorProps) {
   const memberIds = members.map((m) => m.id);
   const mode = receipt.split?.mode ?? "equal";
   const assignments = receipt.split?.assignments ?? {};
@@ -98,7 +105,7 @@ function SplitEditor({ receipt, members }: { receipt: ReceiptRecord; members: Me
       ...next,
       shares: computeShares(receipt.parsed, next.mode, next.assignments, memberIds),
     };
-    void db.receipts.update(receipt.id, { split });
+    onSave({ split });
   }
 
   function toggle(itemIndex: number, memberId: string) {
@@ -161,7 +168,7 @@ function SplitEditor({ receipt, members }: { receipt: ReceiptRecord; members: Me
                         aria-pressed={active}
                         onClick={() => toggle(index, member.id)}
                         className={`rounded-full px-3 py-1 text-xs ${
-                          active ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-500"
+                          active ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-600"
                         }`}
                       >
                         {member.name}
@@ -197,6 +204,7 @@ export default function ReceiptPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [showOriginal, setShowOriginal] = useState(false);
+  const [error, setError] = useState("");
 
   const data = useLiveQuery(async () => {
     const receipt = await db.receipts.get(id);
@@ -208,14 +216,7 @@ export default function ReceiptPage() {
     return <p className="text-sm text-slate-500">불러오는 중...</p>;
   }
   if (data === null) {
-    return (
-      <div className="space-y-3">
-        <p>영수증을 찾을 수 없습니다.</p>
-        <Link href="/" className="text-teal-700 underline">
-          여행 목록으로
-        </Link>
-      </div>
-    );
+    return <Missing>영수증을 찾을 수 없습니다.</Missing>;
   }
 
   const { receipt, trip } = data;
@@ -224,10 +225,20 @@ export default function ReceiptPage() {
   const label = (text: string) => (showOriginal ? text : (translated[text] ?? text));
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(store.address ?? store.name)}`;
 
+  async function save(changes: Partial<Pick<ReceiptRecord, "category" | "split">>) {
+    setError("");
+    await db.receipts.update(receipt.id, changes).catch(() => setError(SAVE_FAILED));
+  }
+
   async function remove() {
     if (!window.confirm("이 영수증을 삭제할까요?")) return;
-    await db.receipts.delete(receipt.id);
-    router.replace(`/trips/${receipt.tripId}`);
+    setError("");
+    try {
+      await db.receipts.delete(receipt.id);
+      router.replace(`/trips/${receipt.tripId}`);
+    } catch {
+      setError("삭제하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+    }
   }
 
   return (
@@ -282,7 +293,7 @@ export default function ReceiptPage() {
           <select
             aria-label="카테고리"
             value={categoryOf(receipt)}
-            onChange={(e) => void db.receipts.update(receipt.id, { category: e.target.value as Category })}
+            onChange={(e) => void save({ category: e.target.value as Category })}
             className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
           >
             {CATEGORIES.map((category) => (
@@ -326,7 +337,7 @@ export default function ReceiptPage() {
                 type="button"
                 aria-pressed={showOriginal === original}
                 onClick={() => setShowOriginal(original)}
-                className={`rounded-md px-3 py-1 ${showOriginal === original ? "bg-white font-medium shadow-sm" : "text-slate-500"}`}
+                className={`rounded-md px-3 py-1 ${showOriginal === original ? "bg-white font-medium shadow-sm" : "text-slate-600"}`}
               >
                 {text}
               </button>
@@ -366,7 +377,7 @@ export default function ReceiptPage() {
       <TotalsBlock totals={totals} krwPer100Jpy={trip?.krwPer100Jpy} />
 
       {trip && trip.members.length > 0 ? (
-        <SplitEditor receipt={receipt} members={trip.members} />
+        <SplitEditor receipt={receipt} members={trip.members} onSave={(changes) => void save(changes)} />
       ) : (
         <p className="text-sm text-slate-500">이 영수증이 속한 여행을 찾을 수 없어 나눠 내기를 할 수 없습니다.</p>
       )}
@@ -388,6 +399,15 @@ export default function ReceiptPage() {
           영수증 삭제
         </button>
       </p>
+
+      {error && (
+        <p
+          role="alert"
+          className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-md rounded-xl bg-red-700 p-4 text-sm text-white shadow-lg"
+        >
+          {error}
+        </p>
+      )}
     </div>
   );
 }

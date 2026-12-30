@@ -4,8 +4,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { isCalendarDate } from "@/lib/calendar-date";
-import { db, newId, type Member } from "@/lib/db/db";
+import { tripDatesError } from "@/lib/calendar-date";
+import { db, newId, SAVE_FAILED, type Member } from "@/lib/db/db";
 
 export default function HomePage() {
   const router = useRouter();
@@ -17,6 +17,7 @@ export default function HomePage() {
   const [memberName, setMemberName] = useState("");
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   function addMember() {
     const trimmed = memberName.trim();
@@ -40,20 +41,28 @@ export default function HomePage() {
       setError("멤버를 한 명 이상 추가해 주세요.");
       return;
     }
-    if ([startDate, endDate].some((date) => date && !isCalendarDate(date))) {
-      setError("없는 날짜입니다. 날짜를 다시 확인해 주세요.");
+    const dateError = tripDatesError(startDate, endDate);
+    if (dateError) {
+      setError(dateError);
       return;
     }
     const id = newId();
-    await db.trips.add({
-      id,
-      name: name.trim(),
-      startDate: startDate || undefined,
-      endDate: endDate || undefined,
-      members,
-      createdAt: Date.now(),
-    });
-    router.push(`/trips/${id}`);
+    setError("");
+    setSaving(true);
+    try {
+      await db.trips.add({
+        id,
+        name: name.trim(),
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        members,
+        createdAt: Date.now(),
+      });
+      router.push(`/trips/${id}`);
+    } catch {
+      setSaving(false);
+      setError(SAVE_FAILED);
+    }
   }
 
   return (
@@ -168,7 +177,11 @@ export default function HomePage() {
             </p>
           )}
 
-          <button type="submit" className="w-full rounded-xl bg-teal-700 py-3 font-semibold text-white">
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50"
+          >
             여행 만들기
           </button>
         </form>

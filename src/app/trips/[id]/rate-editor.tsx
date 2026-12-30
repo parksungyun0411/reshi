@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { db, type Trip } from "@/lib/db/db";
+import { db, SAVE_FAILED, type Trip } from "@/lib/db/db";
 import { referenceRateDate, type FxRate } from "@/lib/fx/frankfurter";
 
 /** The trip's yen-won rate: typed by hand (e.g. the rate the money was exchanged at) or the ECB reference rate. */
@@ -10,17 +10,17 @@ export function RateEditor({ trip }: { trip: Trip }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  function save(krwPer100Jpy: number | undefined, krwRateDate?: string) {
+  async function save(krwPer100Jpy: number | undefined, krwRateDate?: string) {
     setError("");
     setText(krwPer100Jpy === undefined ? "" : String(krwPer100Jpy));
-    void db.trips.update(trip.id, { krwPer100Jpy, krwRateDate });
+    await db.trips.update(trip.id, { krwPer100Jpy, krwRateDate }).catch(() => setError(SAVE_FAILED));
   }
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     const typed = text.replace(/,/g, "").trim();
     if (!typed) {
-      save(undefined);
+      void save(undefined);
       return;
     }
     const rate = Number(typed);
@@ -28,7 +28,7 @@ export function RateEditor({ trip }: { trip: Trip }) {
       setError("환율은 0보다 큰 숫자로 입력해 주세요.");
       return;
     }
-    save(rate);
+    void save(rate);
   }
 
   async function loadReferenceRate() {
@@ -43,7 +43,7 @@ export function RateEditor({ trip }: { trip: Trip }) {
       if (!response.ok || json?.krwPer100Jpy === undefined) {
         throw new Error(json?.error ?? `환율을 불러오지 못했습니다. (${response.status})`);
       }
-      save(json.krwPer100Jpy, json.date);
+      await save(json.krwPer100Jpy, json.date);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "환율을 불러오지 못했습니다.");
     } finally {

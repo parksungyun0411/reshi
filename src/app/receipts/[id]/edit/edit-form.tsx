@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { db, type ReceiptRecord } from "@/lib/db/db";
+import { db, SAVE_FAILED, type ReceiptRecord } from "@/lib/db/db";
 import {
   AMOUNT_FIELDS,
   applyDraft,
@@ -52,8 +52,12 @@ export function EditForm({ receipt, memberIds }: EditFormProps) {
       setError(result.error);
       return;
     }
-    await db.receipts.update(receipt.id, { ...result.changes, editedAt: Date.now() });
-    router.replace(`/receipts/${receipt.id}`);
+    try {
+      await db.receipts.update(receipt.id, { ...result.changes, editedAt: Date.now() });
+      router.replace(`/receipts/${receipt.id}`);
+    } catch {
+      setError(SAVE_FAILED);
+    }
   }
 
   const storeOriginal = receipt.parsed.store.name;

@@ -8,3 +8,8 @@ body {
     "Noto Sans JP", system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Tailwind's default, half of the text color, is only 3.4:1 on white. */
+::placeholder {
+  color: #64748b;
+}
