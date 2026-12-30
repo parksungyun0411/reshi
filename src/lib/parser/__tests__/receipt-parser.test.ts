@@ -28,9 +28,33 @@ describe("parseDate", () => {
     ["12-10-7", undefined],
     ["03-0000-0001", undefined],
     ["2024/13/40", undefined],
+    ["2024年2月29日", "2024-02-29"],
+    ["2023年2月29日", undefined],
+    ["2024年2月31日 14:32", undefined],
+    ["2024/04/31", undefined],
+    ["24-06-31 14:32", undefined],
+    ["令和6年2月30日", undefined],
     ["セブン-イレブン", undefined],
   ])("%s -> %s", (line, expected) => {
     expect(parseDate(line)).toBe(expected);
+  });
+});
+
+describe("parseReceipt: a date that does not exist", () => {
+  const lines = (date: string) => [date, "セブン-イレブン 新宿三丁目店", "おにぎり ¥138", "合計 ¥138"];
+  const receipt = parseReceipt(ocrFromLines(lines("2024年2月31日 14:32")));
+
+  it("is reported as missing and lowers the confidence", () => {
+    expect(receipt.purchasedAt).toBeUndefined();
+    expect(receipt.warnings).toContain("구매 날짜를 찾지 못했습니다.");
+    const valid = parseReceipt(ocrFromLines(lines("2024年2月29日 14:32")));
+    expect(valid.purchasedAt).toBe("2024-02-29T14:32:00+09:00");
+    expect(receipt.confidence).toBeLessThan(valid.confidence);
+  });
+
+  it("is still not taken for the store name or an item", () => {
+    expect(receipt.store.name).toBe("セブン-イレブン 新宿三丁目店");
+    expect(receipt.items.map((item) => item.name)).toEqual(["おにぎり"]);
   });
 });
 

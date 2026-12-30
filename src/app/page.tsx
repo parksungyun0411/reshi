@@ -4,6 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { isCalendarDate } from "@/lib/calendar-date";
 import { db, newId, type Member } from "@/lib/db/db";
 
 export default function HomePage() {
@@ -37,6 +38,10 @@ export default function HomePage() {
     }
     if (members.length === 0) {
       setError("멤버를 한 명 이상 추가해 주세요.");
+      return;
+    }
+    if ([startDate, endDate].some((date) => date && !isCalendarDate(date))) {
+      setError("없는 날짜입니다. 날짜를 다시 확인해 주세요.");
       return;
     }
     const id = newId();

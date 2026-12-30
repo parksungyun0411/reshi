@@ -1,3 +1,4 @@
+import { isCalendarDate } from "../calendar-date";
 import type { ReceiptRecord } from "../db/db";
 import { normalizeText } from "../parser/normalize";
 import { scoreReceipt } from "../parser/receipt-parser";
@@ -52,11 +53,12 @@ export function parseYenInput(text: string): number | null {
 
 export function toDraft({ parsed, translated }: Pick<ReceiptRecord, "parsed" | "translated">): ReceiptDraft {
   const { store, purchasedAt, items, totals } = parsed;
+  const date = purchasedAt?.slice(0, 10) ?? "";
   return {
     storeName: translated[store.name] ?? store.name,
     address: store.address ?? "",
     phone: store.phone ?? "",
-    date: purchasedAt?.slice(0, 10) ?? "",
+    date: isCalendarDate(date) ? date : "",
     time: purchasedAt?.slice(11, 16) ?? "",
     items: items.map((item, source) => ({
       source,
@@ -136,6 +138,7 @@ export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, member
   const before = receipt.parsed;
   const shown = toDraft(receipt);
 
+  if (draft.date && !isCalendarDate(draft.date)) return { ok: false, error: "없는 날짜입니다. 날짜를 다시 확인해 주세요." };
   if (draft.time && !draft.date) return { ok: false, error: "시간을 넣으려면 날짜도 입력해 주세요." };
   const purchasedAt = draft.time ? `${draft.date}T${draft.time}:00+09:00` : draft.date || undefined;
 

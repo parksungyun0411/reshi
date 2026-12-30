@@ -159,5 +159,14 @@ describe("applyDraft", () => {
     expect(withDraft((d) => (d.items[0].quantity = "0"))).toMatchObject({ ok: false, error: expect.stringContaining("수량") });
     expect(withDraft((d) => (d.amounts.total = "x"))).toMatchObject({ ok: false, error: expect.stringContaining("합계") });
     expect(withDraft((d) => Object.assign(d, { date: "", time: "10:00" }))).toMatchObject({ ok: false, error: expect.stringContaining("날짜") });
+    for (const date of ["2024-02-31", "20244-05-03"]) {
+      expect(withDraft((d) => (d.date = date))).toMatchObject({ ok: false, error: expect.stringContaining("날짜") });
+    }
+  });
+
+  it("leaves the date empty when an earlier version stored one that does not exist", () => {
+    const receipt = familyMartReceipt();
+    receipt.parsed.purchasedAt = "2024-02-31T14:32:00+09:00";
+    expect(toDraft(receipt).date).toBe("");
   });
 });

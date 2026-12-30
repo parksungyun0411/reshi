@@ -1,3 +1,4 @@
+import { isCalendarDate } from "../calendar-date";
 import type { OcrResult } from "../ocr/types";
 import {
   extractLooseTrailingAmount,
@@ -34,8 +35,8 @@ const INLINE_QUANTITY_RE = /\s(?:[×xX]\s*(\d{1,2})|(\d{1,2})\s*[点コ個])$/;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Extract a purchase date from one normalized line as ISO 8601 (JST when a time is present). */
-export function parseDate(text: string): string | undefined {
+/** Null when the line prints a date that does not exist (2024年2月31日): no purchase date, but not a name or item either. */
+function readDate(text: string): string | null | undefined {
   for (const { re, year, needsTime } of DATE_PATTERNS) {
     const match = re.exec(text);
     if (!match) continue;
@@ -46,9 +47,15 @@ export function parseDate(text: string): string | undefined {
     const validTime = time && Number(time[1]) < 24 && Number(time[2]) < 60;
     if (needsTime && !validTime) continue;
     const date = `${year(match[1])}-${pad(month)}-${pad(day)}`;
+    if (!isCalendarDate(date)) return null;
     return validTime ? `${date}T${pad(Number(time[1]))}:${time[2]}:00+09:00` : date;
   }
   return undefined;
+}
+
+/** Extract a purchase date from one normalized line as ISO 8601 (JST when a time is present). */
+export function parseDate(text: string): string | undefined {
+  return readDate(text) ?? undefined;
 }
 
 function parseRate(text: string): TaxRate | undefined {
@@ -64,7 +71,7 @@ function isHeaderNoise(text: string, kind: KeywordKind | null): boolean {
     META_RE.test(compactText(text)) ||
     PHONE_RE.test(text) ||
     GREETING_RE.test(text) ||
-    parseDate(text) !== undefined
+    readDate(text) !== undefined
   );
 }
 

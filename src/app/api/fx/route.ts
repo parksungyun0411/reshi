@@ -1,11 +1,6 @@
 import { NextResponse } from "next/server";
+import { isCalendarDate } from "@/lib/calendar-date";
 import { fetchJpyKrwRate } from "@/lib/fx/frankfurter";
-
-/** `Date` rolls 2024-02-30 over to March, so the date has to survive the round trip. */
-function isCalendarDate(text: string): boolean {
-  const date = new Date(`${text}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
-}
 
 /** `GET /api/fx?date=2024-05-03`. Without `date` the latest rate is returned. */
 export async function GET(request: Request) {
