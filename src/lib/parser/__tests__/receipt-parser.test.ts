@@ -5,6 +5,7 @@ import matsumotoKiyoshi from "../../ocr/fixtures/matsumoto-kiyoshi.json";
 import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
 import sevenEleven from "../../ocr/fixtures/seven-eleven.json";
 import type { OcrResult } from "../../ocr/types";
+import { normalizeText } from "../normalize";
 import { parseDate, parseReceipt } from "../receipt-parser";
 
 function ocrFromLines(texts: string[]): OcrResult {
@@ -37,6 +38,62 @@ describe("parseDate", () => {
     ["セブン-イレブン", undefined],
   ])("%s -> %s", (line, expected) => {
     expect(parseDate(line)).toBe(expected);
+  });
+});
+
+describe("parseDate: spellings printed by Japanese registers", () => {
+  it.each([
+    // single digits padded with a space, or spaces added by OCR
+    ["2024年 5月 3日(金) 14:32", "2024-05-03T14:32:00+09:00"],
+    ["2024 年 5 月 3 日 14 : 32", "2024-05-03T14:32:00+09:00"],
+    ["2024/ 5/ 3 14:32", "2024-05-03T14:32:00+09:00"],
+    ["2024 / 05 / 03", "2024-05-03"],
+    ["2024. 5. 3  9:05", "2024-05-03T09:05:00+09:00"],
+    ["2024- 5-13", "2024-05-13"],
+    ["24/ 5/ 3 14:32", "2024-05-03T14:32:00+09:00"],
+    // full-width digits, spaces and punctuation
+    ["２０２４年　５月　３日（金）　１４：３２", "2024-05-03T14:32:00+09:00"],
+    ["２０２４／０５／０３　１４：３２", "2024-05-03T14:32:00+09:00"],
+    // Reiwa years
+    ["令和 6年 5月 3日", "2024-05-03"],
+    ["令和 元年 5月 3日", "2019-05-03"],
+    ["令和６年１２月３１日 23:59", "2024-12-31T23:59:00+09:00"],
+    ["㋿6年5月3日", "2024-05-03"],
+    ["令和6.5.3", "2024-05-03"],
+    ["R6.5.3", "2024-05-03"],
+    ["R06/05/03 14:32", "2024-05-03T14:32:00+09:00"],
+    ["R 6年 5月 3日", "2024-05-03"],
+    // two-digit years
+    ["24年5月3日", "2024-05-03"],
+    ["'24年 5月 3日 14:32", "2024-05-03T14:32:00+09:00"],
+    // times
+    ["2024年5月3日 14時32分", "2024-05-03T14:32:00+09:00"],
+    ["2024年5月3日 9時 5分", "2024-05-03T09:05:00+09:00"],
+    ["2024年5月3日 午後 2時32分", "2024-05-03T14:32:00+09:00"],
+    ["2024/05/03 PM12:05", "2024-05-03T12:05:00+09:00"],
+    ["2024/05/03 午前 9:05", "2024-05-03T09:05:00+09:00"],
+    // days that do not exist stay rejected with spaces
+    ["2024年 2月 31日", undefined],
+    ["R6.2.30", undefined],
+    // not dates, or a year that cannot be told
+    ["平成28年5月3日", undefined],
+    ["06年5月3日", undefined],
+    ["24/ 5/ 3", undefined],
+    ["0120-11-12", undefined],
+    ["AR6.5.3", undefined],
+    ["新宿3 - 1 - 1", undefined],
+    ["電池 R6-5-3 ¥500", undefined],
+  ])("%s -> %s", (line, expected) => {
+    expect(parseDate(normalizeText(line))).toBe(expected);
+  });
+
+  it("keeps a padded date line out of the store name and the items", () => {
+    const receipt = parseReceipt(
+      ocrFromLines(["2024年 5月 3日(金) 14:32", "セブン-イレブン 新宿三丁目店", "おにぎり ¥138", "合計 ¥138"]),
+    );
+    expect(receipt.purchasedAt).toBe("2024-05-03T14:32:00+09:00");
+    expect(receipt.store.name).toBe("セブン-イレブン 新宿三丁目店");
+    expect(receipt.items.map((item) => item.name)).toEqual(["おにぎり"]);
   });
 });
 

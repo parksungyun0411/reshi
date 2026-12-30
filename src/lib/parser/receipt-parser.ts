@@ -20,13 +20,17 @@ import {
 import { compactText, normalizeText } from "./normalize";
 import type { ParsedItem, ParsedReceipt, ParsedStore, ParsedTotals, TaxRate } from "./types";
 
-const TIME_RE = /(\d{1,2})(?::|時)(\d{2})/;
+// Registers pad single digits with a space (`2024年 5月 3日`), and OCR adds more around the separators.
+const TIME_RE = /(午前|午後|AM|PM)? ?(?<!\d)(\d{1,2}) ?(?:: ?(\d{2})|時 ?(\d{1,2}))(?!\d)/i;
+const reiwa = (raw: string) => 2018 + (raw === "元" ? 1 : Number(raw));
 const DATE_PATTERNS: { re: RegExp; year: (raw: string) => number; needsTime?: boolean }[] = [
-  { re: /(\d{4})年(\d{1,2})月(\d{1,2})日/, year: Number },
-  { re: /令和(元|\d{1,2})年(\d{1,2})月(\d{1,2})日/, year: (raw) => 2018 + (raw === "元" ? 1 : Number(raw)) },
-  { re: /(?<!\d)(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?!\d)/, year: Number },
+  { re: /(\d{4}) ?年 ?(\d{1,2}) ?月 ?(\d{1,2}) ?日/, year: Number },
+  { re: /(?:令和|(?<![A-Za-z\d])R) ?(元|\d{1,2}) ?[年/.] ?(\d{1,2}) ?[月/.] ?(\d{1,2})(?!\d)/, year: reiwa },
+  // `06年` could be Reiwa 6 as well as 2006, and `平成28年` is not 2028.
+  { re: /(?<![\dHS]|平成 ?|昭和 ?)([2-9]\d) ?年 ?(\d{1,2}) ?月 ?(\d{1,2}) ?日/, year: (raw) => 2000 + Number(raw) },
+  { re: /(?<!\d)(\d{4}) ?[/.-] ?(\d{1,2}) ?[/.-] ?(\d{1,2})(?!\d)/, year: Number },
   // A bare `24-05-03` also looks like a block number in an address, so require a time next to it.
-  { re: /(?<![\d-])(\d{2})[/.-](\d{1,2})[/.-](\d{1,2})(?![\d-])/, year: (raw) => 2000 + Number(raw), needsTime: true },
+  { re: /(?<![\d-])(\d{2})[/.-] ?(\d{1,2})[/.-] ?(\d{1,2})(?![\d-])/, year: (raw) => 2000 + Number(raw), needsTime: true },
 ];
 
 const NAME_CHAR_RE = /[A-Za-zぁ-んァ-ヶ一-龥ー]/;
@@ -34,6 +38,19 @@ const REDUCED_MARKER_RE = /[※*軽]/;
 const INLINE_QUANTITY_RE = /\s(?:[×xX]\s*(\d{1,2})|(\d{1,2})\s*[点コ個])$/;
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+/** `HH:MM` of the time printed after a date, or undefined. */
+function readTime(text: string): string | undefined {
+  const match = TIME_RE.exec(text);
+  if (!match) return undefined;
+  const half = match[1]?.toUpperCase();
+  let hour = Number(match[2]);
+  const minute = Number(match[3] ?? match[4]);
+  if (hour > 23 || minute > 59) return undefined;
+  if ((half === "午後" || half === "PM") && hour < 12) hour += 12;
+  if ((half === "午前" || half === "AM") && hour === 12) hour = 0;
+  return `${pad(hour)}:${pad(minute)}`;
+}
 
 /** Null when the line prints a date that does not exist (2024年2月31日): no purchase date, but not a name or item either. */
 function readDate(text: string): string | null | undefined {
@@ -43,12 +60,11 @@ function readDate(text: string): string | null | undefined {
     const month = Number(match[2]);
     const day = Number(match[3]);
     if (month < 1 || month > 12 || day < 1 || day > 31) continue;
-    const time = TIME_RE.exec(text.slice(match.index + match[0].length));
-    const validTime = time && Number(time[1]) < 24 && Number(time[2]) < 60;
-    if (needsTime && !validTime) continue;
+    const time = readTime(text.slice(match.index + match[0].length));
+    if (needsTime && !time) continue;
     const date = `${year(match[1])}-${pad(month)}-${pad(day)}`;
     if (!isCalendarDate(date)) return null;
-    return validTime ? `${date}T${pad(Number(time[1]))}:${time[2]}:00+09:00` : date;
+    return time ? `${date}T${time}:00+09:00` : date;
   }
   return undefined;
 }
