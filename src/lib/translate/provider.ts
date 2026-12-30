@@ -23,6 +23,9 @@ export function getTranslateProvider(): TranslateProvider {
   return new MockTranslateProvider();
 }
 
+/** Keeps a long-running server from growing without bound: past this, the oldest entries are dropped. */
+export const MAX_CACHED_TEXTS = 5_000;
+
 const cache = new Map<string, string>();
 
 export function clearTranslationCache(): void {
@@ -52,6 +55,10 @@ export async function translateTexts(texts: string[], provider: TranslateProvide
       cache.set(text, value);
       result[text] = value;
     });
+    for (const oldest of cache.keys()) {
+      if (cache.size <= MAX_CACHED_TEXTS) break;
+      cache.delete(oldest);
+    }
   }
   return result;
 }

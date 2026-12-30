@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GLOSSARY, lookupGlossary } from "../glossary";
 import { MockTranslateProvider, UNTRANSLATED_SUFFIX } from "../mock";
-import { clearTranslationCache, translateTexts, type TranslateProvider } from "../provider";
+import { clearTranslationCache, MAX_CACHED_TEXTS, translateTexts, type TranslateProvider } from "../provider";
 
 describe("glossary", () => {
   it("has at least 60 entries", () => {
@@ -86,5 +86,15 @@ describe("translateTexts", () => {
     expect(translateBatch).toHaveBeenCalledTimes(2);
     expect(translateBatch).toHaveBeenLastCalledWith(["別の商品"], "ja", "ko");
     expect(second["謎の商品"]).toBe("ko:謎の商品");
+  });
+
+  it("drops the oldest texts once the cache is full", async () => {
+    const { provider, translateBatch } = fakeProvider();
+    const texts = Array.from({ length: MAX_CACHED_TEXTS + 1 }, (_, i) => `謎の商品 ${i}`);
+    const all = await translateTexts(texts, provider);
+    expect(Object.keys(all)).toHaveLength(texts.length);
+
+    await translateTexts([texts[0], texts[1], texts[MAX_CACHED_TEXTS]], provider);
+    expect(translateBatch).toHaveBeenLastCalledWith([texts[0]], "ja", "ko");
   });
 });
