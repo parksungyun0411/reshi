@@ -19,9 +19,9 @@ describe("GET /api/fx", () => {
     expect(await response.json()).toEqual({ krwPer100Jpy: 887.04, date: "2024-05-03" });
   });
 
-  it("rejects a malformed date without calling the service", async () => {
+  it.each(["../latest", "2024-99-99", "2024-02-30", "2023-02-29"])("rejects %s without calling the service", async (date) => {
     const fetchMock = stubFetch(RESPONSE);
-    const response = await GET(new Request("http://localhost/api/fx?date=../latest"));
+    const response = await GET(new Request(`http://localhost/api/fx?date=${date}`));
     expect(response.status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });

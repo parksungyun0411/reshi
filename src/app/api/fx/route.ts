@@ -1,11 +1,17 @@
 import { NextResponse } from "next/server";
 import { fetchJpyKrwRate } from "@/lib/fx/frankfurter";
 
+/** `Date` rolls 2024-02-30 over to March, so the date has to survive the round trip. */
+function isCalendarDate(text: string): boolean {
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
 /** `GET /api/fx?date=2024-05-03`. Without `date` the latest rate is returned. */
 export async function GET(request: Request) {
   const date = new URL(request.url).searchParams.get("date") ?? undefined;
-  if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return NextResponse.json({ error: "date 는 YYYY-MM-DD 형식이어야 합니다." }, { status: 400 });
+  if (date !== undefined && !isCalendarDate(date)) {
+    return NextResponse.json({ error: "date 는 YYYY-MM-DD 형식의 실제 날짜여야 합니다." }, { status: 400 });
   }
   try {
     return NextResponse.json(await fetchJpyKrwRate(date));
