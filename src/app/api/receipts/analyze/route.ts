@@ -77,10 +77,17 @@ export async function POST(request: Request) {
   try {
     const ocr = await ocrProvider.recognize(Buffer.from(await file.arrayBuffer()), file.type);
     const parsed = parseReceipt(ocr);
-    const translated = await translateTexts(
-      [parsed.store.name, ...parsed.items.map((item) => item.name)],
-      translateProvider,
-    );
+    let translated: Record<string, string> = {};
+    try {
+      translated = await translateTexts(
+        [parsed.store.name, ...parsed.items.map((item) => item.name)],
+        translateProvider,
+      );
+    } catch (cause) {
+      // The photo has been read and paid for by now, so the receipt goes out untranslated.
+      console.error("translation failed:", cause);
+      parsed.warnings.push("번역하지 못해 원문 그대로 보여 줍니다. 이름은 내용 수정에서 고칠 수 있습니다.");
+    }
 
     return NextResponse.json({
       parsed,

@@ -128,9 +128,10 @@ describe("POST /api/receipts/analyze with the Google providers", () => {
     ],
   });
 
-  function stubGoogle(vision: Response) {
+  function stubGoogle(vision: Response, translation?: Response) {
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       if (url.startsWith("https://vision.googleapis.com/")) return vision;
+      if (translation) return translation;
       const { q } = JSON.parse(String(init.body)) as { q: string[] };
       return Response.json({ data: { translations: q.map((text) => ({ translatedText: `ko:${text}` })) } });
     });
@@ -156,6 +157,24 @@ describe("POST /api/receipts/analyze with the Google providers", () => {
     const [visionUrl, visionInit] = fetchMock.mock.calls[0];
     expect(visionUrl).toContain("key=test-key");
     expect(JSON.parse(String(visionInit.body)).requests[0].image.content).toBe(btoa("photo"));
+  });
+
+  it("keeps the recognized receipt when only the translation fails", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_API_KEY", "test-key");
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubGoogle(
+      Response.json(visionBody(["謎の店", "2026年5月3日", "謎の商品 ¥300", "合計 ¥300"])),
+      Response.json({ error: { message: "quota exceeded" } }, { status: 429 }),
+    );
+    const response = await analyze(jpeg());
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(json.parsed.totals.total).toBe(300);
+    expect(json.translated).toEqual({});
+    expect(json.parsed.warnings).toContainEqual(expect.stringContaining("번역하지 못해"));
+    expect(String(log.mock.calls[0])).toContain("quota exceeded");
+    log.mockRestore();
   });
 
   it("answers 502 with Google's message when Vision refuses", async () => {
