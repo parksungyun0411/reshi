@@ -5,8 +5,10 @@ import matsumotoKiyoshi from "../../ocr/fixtures/matsumoto-kiyoshi.json";
 import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
 import sevenEleven from "../../ocr/fixtures/seven-eleven.json";
 import type { OcrResult } from "../../ocr/types";
+import { receiptTotal } from "../../split/receipt-split";
 import { normalizeText } from "../normalize";
 import { parseDate, parseReceipt } from "../receipt-parser";
+import type { ParsedTotals } from "../types";
 
 function ocrFromLines(texts: string[]): OcrResult {
   return {
@@ -114,6 +116,59 @@ describe("parseReceipt: subtotal, tax and total that disagree", () => {
     expect(receipt.warnings).toEqual(warnings);
     if (warnings.length > 0) expect(receipt.confidence).toBeLessThan(0.9);
     else expect(receipt.confidence).toBe(1);
+  });
+});
+
+describe("parseReceipt: how the tax is printed", () => {
+  // 300 at 8% and 200 at 10%, so 500 + 44 = 544; tax-included prices are 324 and 220.
+  const excluded = ["おにぎり ¥300", "ボールペン ¥200"];
+  const included = ["おにぎり ¥324", "ボールペン ¥220"];
+  const summary = ["(税率 8%対象 ¥324)", "(内消費税等 8% ¥24)", "(税率 10%対象 ¥220)", "(内消費税等 10% ¥20)"];
+  const twoSubtotals = ["小計(税抜 8%) ¥300", "消費税等( 8%) ¥24", "小計(税抜10%) ¥200", "消費税等(10%) ¥20"];
+  const onTop = { subtotal: 500, tax: 44, taxIncluded: false };
+  const inside = { subtotal: 544, tax: 44, taxIncluded: true };
+
+  it.each<[string, string[], string[], Partial<ParsedTotals>]>([
+    ["税抜 subtotals per rate", excluded, [...twoSubtotals, "合計 ¥544"], onTop],
+    ["税抜 subtotals per rate, 内消費税 summary", excluded, [...twoSubtotals, "合計 ¥544", ...summary], onTop],
+    ["小計(税抜), 消費税 per rate", excluded, ["小計(税抜) ¥500", "消費税 8% ¥24", "消費税 10% ¥20", "合計(税込) ¥544"], onTop],
+    ["小計(税抜), 内消費税 summary only", excluded, ["小計(税抜) ¥500", "合計(税込) ¥544", ...summary], onTop],
+    ["小計(税別), one 消費税等", excluded, ["小計(税別) ¥500", "消費税等 ¥44", "合計 ¥544", "(内消費税等 ¥44)"], onTop],
+    ["外税 per rate with 対象", excluded, ["小計 ¥500", "(8%対象 ¥300)", "外税 8% ¥24", "(10%対象 ¥200)", "外税 10% ¥20", "合計 ¥544"], onTop],
+    ["外税対象額, 外税額", excluded, ["小計 ¥500", "外税8%対象額 ¥300", "外税額 8% ¥24", "外税10%対象額 ¥200", "外税額 10% ¥20", "合計 ¥544"], onTop],
+    ["外税, 内消費税 summary", excluded, ["小計 ¥500", "外税 8% ¥24", "外税 10% ¥20", "合計 ¥544", ...summary], onTop],
+    ["外税, empty 内税", excluded, ["小計 ¥500", "外税 8% ¥24", "外税 10% ¥20", "内税 ¥0", "合計 ¥544"], onTop],
+    ["対象 and 外税 on one line", excluded, ["小計 ¥500", "(8%対象 ¥300 外税 ¥24)", "(10%対象 ¥200 外税 ¥20)", "合計 ¥544"], onTop],
+    ["合計(税抜), 合計(税込)", excluded, ["合計(税抜) ¥500", "消費税 8% ¥24", "消費税 10% ¥20", "合計(税込) ¥544"], onTop],
+    ["plain 消費税 that adds up", excluded, ["小計 ¥500", "消費税 ¥44", "合計 ¥544"], onTop],
+    ["小計(税込), 内消費税", included, ["小計(税込) ¥544", "合計 ¥544", ...summary], inside],
+    ["subtotals with the tax per rate", included, ["小計(税込 8%) ¥324", "小計(税込10%) ¥220", "合計 ¥544", ...summary], inside],
+    ["内税 per rate", included, ["小計 ¥544", "内税 8% ¥24", "内税 10% ¥20", "合計 ¥544"], inside],
+    ["対象 and 内消費税 on one line", included, ["小計 ¥544", "合計 ¥544", "(8%対象 ¥324 内消費税等 ¥24)", "(10%対象 ¥220 内消費税等 ¥20)"], inside],
+    ["内税 with 税抜対象額", included, ["小計 ¥544", "(税抜8%対象額 ¥300)", "内税 8% ¥24", "(税抜10%対象額 ¥200)", "内税 10% ¥20", "合計 ¥544"], inside],
+  ])("%s", (_, items, amounts, expected) => {
+    const receipt = parseReceipt(ocrFromLines(["ファミリーマート", "2024/06/12 08:05", ...items, ...amounts, "クレジット"]));
+    expect(receipt.items.map((item) => item.price)).toEqual(items === excluded ? [300, 200] : [324, 220]);
+    expect(receipt.totals).toMatchObject({ ...expected, total: 544 });
+    expect(receipt.warnings).toEqual([]);
+    expect(receiptTotal({ ...receipt, totals: { ...receipt.totals, total: undefined } })).toBe(544);
+
+    const misread = amounts.map((line) => (/^合計(?!\(税抜)/.test(line) ? line.replace("544", "844") : line));
+    const wrong = parseReceipt(ocrFromLines(["ファミリーマート", "2024/06/12 08:05", ...items, ...misread, "クレジット"]));
+    expect(wrong.totals.total).toBe(844);
+    expect(wrong.warnings).toEqual(["소계와 소비세를 더한 값이 합계와 다릅니다."]);
+    // a bare 消費税 only shows on which side it is by adding up
+    if (wrong.totals.taxIncluded !== undefined) {
+      expect(receiptTotal({ ...wrong, totals: { ...wrong.totals, total: undefined } })).toBe(544);
+    }
+  });
+
+  it("does not blame the total when the tax itself was not read", () => {
+    const read = (total: number) =>
+      parseReceipt(ocrFromLines(["ファミリーマート", "2024/06/12 08:05", ...excluded, "小計 ¥500", `合計 ¥${total}`, "クレジット"]));
+    expect(read(544).warnings).toEqual([]);
+    expect(read(844).warnings).toEqual(["소계와 소비세를 더한 값이 합계와 다릅니다."]);
+    expect(read(400).warnings).toEqual(["소계와 소비세를 더한 값이 합계와 다릅니다."]);
   });
 });
 

@@ -256,6 +256,9 @@ function parseStore(header: string[], allLines: string[]): ParsedStore {
   return store;
 }
 
+/** `(8%対象 ¥300 外税 ¥24)`: the tax printed after the taxable base on the same line. */
+const TAX_AFTER_BASE_RE = /対象\D*[\d,]+(\D*税.*\d.*)$/;
+
 interface TotalsResult {
   totals: ParsedTotals;
   hasReducedLegend: boolean;
@@ -264,17 +267,21 @@ interface TotalsResult {
 function parseTotals(lines: string[]): TotalsResult {
   const totals: ParsedTotals = {};
   const taxByRate: Partial<Record<TaxRate, number>> = {};
+  const subtotalByRate: Partial<Record<TaxRate, number>> = {};
   let unratedTax: number | undefined;
+  /** 外税, or a sum labelled 税抜. Outranks 内消費税, which such receipts also print as a summary. */
+  let taxOnTop = false;
   let contextRate: TaxRate | undefined;
   let hasReducedLegend = false;
   let sawPaidLabel = false;
 
   for (const text of lines) {
     if (!text) continue;
-    const kind = classifyLine(text);
+    const compact = compactText(text);
+    const kind = classifyLine(TAX_AFTER_BASE_RE.exec(compact)?.[1] ?? "") ?? classifyLine(text);
     const method = detectPaymentMethod(text);
     const amount = extractTrailingAmount(text)?.amount ?? (kind || method ? extractLooseTrailingAmount(text) : null);
-    const compact = compactText(text);
+    const beforeTax = /税[抜別]/.test(compact);
 
     if (REDUCED_TAX_LEGEND_RE.test(compact)) hasReducedLegend = true;
     if (method && (!totals.paymentMethod || totals.paymentMethod === "cash")) totals.paymentMethod = method;
@@ -292,7 +299,7 @@ function parseTotals(lines: string[]): TotalsResult {
       case "taxExcluded":
       case "tax": {
         if (kind === "taxIncluded") totals.taxIncluded = true;
-        if (kind === "taxExcluded") totals.taxIncluded = false;
+        if (kind === "taxExcluded") taxOnTop = true;
         if (amount === null) break;
         const rate = parseRate(compact) ?? contextRate;
         if (rate) taxByRate[rate] ??= amount;
@@ -300,11 +307,21 @@ function parseTotals(lines: string[]): TotalsResult {
         contextRate = undefined;
         break;
       }
-      case "subtotal":
-        if (amount !== null) totals.subtotal ??= amount;
-        break;
-      case "total":
+      case "subtotal": {
+        if (beforeTax) taxOnTop = true;
         if (amount === null) break;
+        const rate = parseRate(compact);
+        if (rate) subtotalByRate[rate] ??= amount;
+        else totals.subtotal ??= amount;
+        break;
+      }
+      case "total":
+        if (beforeTax) taxOnTop = true;
+        if (amount === null) break;
+        if (beforeTax) {
+          totals.subtotal ??= amount;
+          break;
+        }
         if (totals.total === undefined || /税込/.test(compact)) totals.total = amount;
         if (/税込/.test(compact)) totals.taxIncluded ??= true;
         break;
@@ -331,15 +348,15 @@ function parseTotals(lines: string[]): TotalsResult {
     totals.tax = unratedTax;
   }
 
+  const subtotals = Object.values(subtotalByRate);
+  if (subtotals.length > 0) totals.subtotal ??= subtotals.reduce((sum, v) => sum + v, 0);
+
   if (!totals.paymentMethod && sawPaidLabel) totals.paymentMethod = "cash";
-  if (
+  const addsUp =
     totals.subtotal !== undefined &&
-    totals.total !== undefined &&
     totals.tax !== undefined &&
-    totals.subtotal + totals.tax + (totals.discount ?? 0) === totals.total
-  ) {
-    totals.taxIncluded = false;
-  }
+    totals.subtotal + totals.tax + (totals.discount ?? 0) === totals.total;
+  if (taxOnTop || addsUp) totals.taxIncluded = false;
   return { totals, hasReducedLegend };
 }
 
@@ -380,8 +397,9 @@ export function scoreReceipt(
     const beforeTax = totals.subtotal === undefined ? undefined : totals.subtotal + (totals.discount ?? 0);
     const agrees =
       beforeTax === undefined ||
-      near(beforeTax + (totals.tax ?? 0), totals.total) ||
-      (totals.taxIncluded !== false && near(beforeTax, totals.total));
+      (totals.tax === undefined
+        ? totals.total >= beforeTax - 1 && totals.total <= beforeTax * 1.1 + 1
+        : near(beforeTax + totals.tax, totals.total) || (totals.taxIncluded !== false && near(beforeTax, totals.total)));
     if (!agrees) warnings.push("소계와 소비세를 더한 값이 합계와 다릅니다.");
     if (totals.paid !== undefined) {
       if (totals.paid - (totals.change ?? 0) === totals.total) confidence += 0.2;
