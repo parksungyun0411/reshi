@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { Missing } from "@/app/missing";
 import { db } from "@/lib/db/db";
 import { formatKrw, formatPurchasedAt, formatYen } from "@/lib/format";
+import { countUnreadTotals } from "@/lib/split/receipt-split";
 import { CATEGORY_LABEL } from "@/lib/stats/category";
 import { totalsByCategory, totalsByDate, type StatRow } from "@/lib/stats/stats";
 
@@ -60,6 +61,8 @@ export default function StatsPage() {
     return <Missing>여행을 찾을 수 없습니다.</Missing>;
   }
 
+  const unreadCount = countUnreadTotals(receipts);
+
   return (
     <div className="space-y-4">
       <div>
@@ -86,6 +89,11 @@ export default function StatsPage() {
             labelOf={(date) => formatPurchasedAt(date || undefined)}
             krwPer100Jpy={trip.krwPer100Jpy}
           />
+          {unreadCount > 0 && (
+            <p className="text-xs text-slate-500">
+              합계를 읽지 못한 영수증 {unreadCount}장은 품목으로 계산한 금액으로 더했습니다.
+            </p>
+          )}
           <p className="text-xs text-slate-500">
             카테고리는 가게 이름으로 추정합니다. 다르면 영수증 화면에서 바꿀 수 있습니다.
           </p>

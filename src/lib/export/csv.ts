@@ -37,7 +37,7 @@ export function receiptsCsv(trip: Trip, receipts: ReceiptRecord[]): string {
   const rate = trip.krwPer100Jpy;
   const header = ["구매 일시", "가게", "가게(원문)", "카테고리", "합계(엔)", "합계(원)", "결제 수단", "결제한 사람"];
   return toCsv([
-    [...header, ...trip.members.map((m) => `${m.name} 부담(엔)`)],
+    [...header, ...trip.members.map((m) => `${m.name} 부담(엔)`), "비고"],
     ...byPurchaseDate(receipts).map((receipt) => {
       const { parsed, split } = receipt;
       const total = receiptTotal(parsed);
@@ -52,6 +52,7 @@ export function receiptsCsv(trip: Trip, receipts: ReceiptRecord[]): string {
         parsed.totals.paymentMethod && PAYMENT_LABEL[parsed.totals.paymentMethod],
         trip.members.find((m) => m.id === split?.paidBy)?.name,
         ...memberIds.map((id) => shares[id] ?? 0),
+        parsed.totals.total === undefined ? "합계 미확인(품목으로 계산)" : undefined,
       ];
     }),
   ]);

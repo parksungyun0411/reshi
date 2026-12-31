@@ -58,15 +58,24 @@ describe("toCsv", () => {
 describe("receiptsCsv", () => {
   it("writes one row per receipt in purchase order with shares and won amounts", () => {
     expect(lines(receiptsCsv(trip, [dinner, lunch]))).toEqual([
-      "구매 일시,가게,가게(원문),카테고리,합계(엔),합계(원),결제 수단,결제한 사람,민지 부담(엔),준호 부담(엔)",
-      "2026.05.02,식당,식당,식비,800,7200,,,400,400",
-      "2026.05.03 20:14,이자카야 토리요시,居酒屋 とり吉,식비,1001,9009,신용카드,준호,501,500",
+      "구매 일시,가게,가게(원문),카테고리,합계(엔),합계(원),결제 수단,결제한 사람,민지 부담(엔),준호 부담(엔),비고",
+      "2026.05.02,식당,식당,식비,800,7200,,,400,400,",
+      "2026.05.03 20:14,이자카야 토리요시,居酒屋 とり吉,식비,1001,9009,신용카드,준호,501,500,",
     ]);
   });
 
   it("leaves the won column empty without a rate", () => {
     const row = lines(receiptsCsv({ ...trip, krwPer100Jpy: undefined }, [lunch]))[1];
-    expect(row).toBe("2026.05.02,식당,식당,식비,800,,,,400,400");
+    expect(row).toBe("2026.05.02,식당,식당,식비,800,,,,400,400,");
+  });
+
+  it("marks a total that was not read from the receipt", () => {
+    const unread = { ...dinner, parsed: { ...dinner.parsed, totals: {} } };
+    expect(lines(receiptsCsv(trip, [unread, lunch])).map((row) => row.split(",").at(-1))).toEqual([
+      "비고",
+      "",
+      "합계 미확인(품목으로 계산)",
+    ]);
   });
 });
 

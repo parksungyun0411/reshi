@@ -6,9 +6,19 @@ import matsumotoKiyoshi from "../../ocr/fixtures/matsumoto-kiyoshi.json";
 import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
 import sevenEleven from "../../ocr/fixtures/seven-eleven.json";
 import { parseReceipt } from "../../parser/receipt-parser";
-import { computeShares, receiptShares, receiptTotal } from "../receipt-split";
+import { computeShares, countUnreadTotals, receiptShares, receiptTotal } from "../receipt-split";
 
 const sum = (shares: Record<string, number>) => Object.values(shares).reduce((a, b) => a + b, 0);
+
+describe("countUnreadTotals", () => {
+  it("counts the receipts whose total is worked out from the items", () => {
+    const parsed = parseReceipt(familyMart);
+    const unread = { ...parsed, totals: { ...parsed.totals, total: undefined } };
+    expect(countUnreadTotals([])).toBe(0);
+    expect(countUnreadTotals([{ parsed }, { parsed: unread }, { parsed: unread }])).toBe(2);
+    expect(countUnreadTotals([{ parsed: { ...parsed, totals: { total: 0 } } }])).toBe(0);
+  });
+});
 
 describe("receiptTotal", () => {
   it("uses the printed total", () => {

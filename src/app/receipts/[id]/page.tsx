@@ -8,7 +8,7 @@ import { Missing } from "@/app/missing";
 import { db, SAVE_FAILED, type Member, type ReceiptRecord, type ReceiptSplit } from "@/lib/db/db";
 import { itemLabel } from "@/lib/edit/receipt-edit";
 import { formatKrw, formatPurchasedAt, formatYen, PAYMENT_LABEL } from "@/lib/format";
-import type { ParsedTotals } from "@/lib/parser/types";
+import type { ParsedReceipt } from "@/lib/parser/types";
 import { computeShares, receiptTotal } from "@/lib/split/receipt-split";
 import { CATEGORIES, CATEGORY_LABEL, categoryOf, type Category } from "@/lib/stats/category";
 
@@ -34,7 +34,8 @@ function ConfidenceBadge({ confidence, edited }: { confidence: number; edited: b
   );
 }
 
-function TotalsBlock({ totals, krwPer100Jpy }: { totals: ParsedTotals; krwPer100Jpy?: number }) {
+function TotalsBlock({ parsed, krwPer100Jpy }: { parsed: ParsedReceipt; krwPer100Jpy?: number }) {
+  const { totals } = parsed;
   const rows: [string, number | undefined][] = [
     ["소계", totals.subtotal],
     ["할인", totals.discount],
@@ -58,6 +59,15 @@ function TotalsBlock({ totals, krwPer100Jpy }: { totals: ParsedTotals; krwPer100
           <dt>합계</dt>
           <dd className="tabular-nums">{totals.total !== undefined ? formatYen(totals.total) : "미확인"}</dd>
         </div>
+        {totals.total === undefined && (
+          <div className="flex flex-wrap justify-between text-slate-600">
+            <dt>품목으로 계산한 금액</dt>
+            <dd className="tabular-nums">{formatYen(receiptTotal(parsed))}</dd>
+            <dd className="mt-1 w-full text-xs text-slate-500">
+              합계를 읽지 못해 여행 총액과 나눠 내기에 이 금액을 씁니다. 내용 수정에서 합계를 입력해 주세요.
+            </dd>
+          </div>
+        )}
         {totals.total !== undefined && krwPer100Jpy !== undefined && (
           <div className="flex justify-between text-slate-600">
             <dt>원화 환산</dt>
@@ -384,7 +394,7 @@ export default function ReceiptPage() {
         )}
       </section>
 
-      <TotalsBlock totals={totals} krwPer100Jpy={trip?.krwPer100Jpy} />
+      <TotalsBlock parsed={parsed} krwPer100Jpy={trip?.krwPer100Jpy} />
 
       {trip && trip.members.length > 0 ? (
         <SplitEditor receipt={receipt} members={trip.members} onSave={(changes) => void save(changes)} />
@@ -404,7 +414,7 @@ export default function ReceiptPage() {
       )}
 
       <p className="text-center text-sm text-slate-500">
-        합계 {formatYen(receiptTotal(parsed))} ·{" "}
+        {totals.total === undefined ? "품목으로 계산한 금액" : "합계"} {formatYen(receiptTotal(parsed))} ·{" "}
         <button type="button" onClick={remove} className="text-red-600 underline">
           영수증 삭제
         </button>

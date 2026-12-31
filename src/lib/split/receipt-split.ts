@@ -12,6 +12,11 @@ export function receiptTotal({ items, totals }: ParsedReceipt): number {
   return totals.total ?? totalFromItems(items, totals);
 }
 
+/** How many receipts go into a sum with an amount worked out from the items, because their 合計 was not read. */
+export function countUnreadTotals(receipts: Pick<ReceiptRecord, "parsed">[]): number {
+  return receipts.filter(({ parsed }) => parsed.totals.total === undefined).length;
+}
+
 /**
  * Per-member shares for one receipt. In "items" mode a discount line follows
  * whoever shares the product right above it, and the gap between the item

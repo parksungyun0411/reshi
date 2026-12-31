@@ -7,7 +7,7 @@ import { Missing } from "@/app/missing";
 import { db, type ReceiptRecord, type Trip } from "@/lib/db/db";
 import { itemsCsv, receiptsCsv } from "@/lib/export/csv";
 import { formatKrw, formatPurchasedAt, formatYen } from "@/lib/format";
-import { receiptShares, receiptTotal } from "@/lib/split/receipt-split";
+import { countUnreadTotals, receiptShares, receiptTotal } from "@/lib/split/receipt-split";
 import { settle } from "@/lib/split/split";
 import { RateEditor } from "./rate-editor";
 
@@ -67,6 +67,7 @@ export default function TripPage() {
   }
 
   const tripTotal = receipts.reduce((sum, receipt) => sum + receiptTotal(receipt.parsed), 0);
+  const unreadCount = countUnreadTotals(receipts);
   const { summaries, transfers, unpaidCount } = summarize(trip, receipts);
   const nameOf = (memberId: string) => trip.members.find((m) => m.id === memberId)?.name ?? "?";
 
@@ -86,6 +87,9 @@ export default function TripPage() {
         <p className="mt-1 text-sm text-teal-100">
           {trip.krwPer100Jpy !== undefined && `${formatKrw(tripTotal, trip.krwPer100Jpy)} · `}영수증 {receipts.length}장
         </p>
+        {unreadCount > 0 && (
+          <p className="mt-1 text-sm text-teal-100">합계 미확인 {unreadCount}장 포함 (품목으로 계산한 금액)</p>
+        )}
       </section>
 
       <Link
@@ -135,6 +139,12 @@ export default function TripPage() {
             ))}
           </ul>
         )}
+        {unreadCount > 0 && (
+          <p className="mt-2 text-xs text-slate-500">
+            합계를 읽지 못한 영수증 {unreadCount}장은 품목으로 계산한 금액으로 정산했습니다. 영수증 수정 화면에서 합계를
+            입력해 주세요.
+          </p>
+        )}
         {unpaidCount > 0 && (
           <p className="mt-2 text-xs text-slate-500">
             결제자가 지정되지 않은 영수증 {unpaidCount}장은 송금 계산에서 빠져 있습니다. 영수증 화면에서 결제자를
@@ -167,7 +177,12 @@ export default function TripPage() {
                       </p>
                       <p className="mt-0.5 text-xs text-slate-500">{formatPurchasedAt(receipt.parsed.purchasedAt)}</p>
                     </div>
-                    <p className="shrink-0 font-semibold tabular-nums">{formatYen(receiptTotal(receipt.parsed))}</p>
+                    <p className="shrink-0 text-right font-semibold tabular-nums">
+                      {formatYen(receiptTotal(receipt.parsed))}
+                      {receipt.parsed.totals.total === undefined && (
+                        <span className="block text-xs font-normal text-slate-500">합계 미확인</span>
+                      )}
+                    </p>
                   </Link>
                 </li>
               );
