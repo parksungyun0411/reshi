@@ -102,16 +102,16 @@ export default function TripPage() {
             <thead className="bg-slate-50 text-slate-500">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">멤버</th>
-                <th className="px-3 py-2 text-right font-medium">부담액</th>
-                <th className="px-3 py-2 text-right font-medium">결제액</th>
+                <th className="whitespace-nowrap px-3 py-2 text-right font-medium">부담액</th>
+                <th className="whitespace-nowrap px-3 py-2 text-right font-medium">결제액</th>
               </tr>
             </thead>
             <tbody>
               {summaries.map((summary) => (
                 <tr key={summary.id} className="border-t border-slate-100">
                   <td className="px-3 py-2">{summary.name}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatYen(summary.share)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{formatYen(summary.paid)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatYen(summary.share)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatYen(summary.paid)}</td>
                 </tr>
               ))}
             </tbody>
@@ -125,7 +125,7 @@ export default function TripPage() {
                 <span>
                   {nameOf(transfer.from)} → {nameOf(transfer.to)}
                 </span>
-                <span className="text-right tabular-nums">
+                <span className="shrink-0 text-right tabular-nums">
                   <span className="font-semibold">{formatYen(transfer.amount)}</span>
                   {trip.krwPer100Jpy !== undefined && (
                     <span className="block text-xs text-slate-500">{formatKrw(transfer.amount, trip.krwPer100Jpy)}</span>

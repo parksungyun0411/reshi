@@ -93,7 +93,11 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
   /** The receipt being typed in, null once it was discarded. */
   const [blank, setBlank] = useState<ReceiptRecord | null>();
 
+  // The controls stay focusable while busy (`disabled` would drop the focus), so the handlers do the blocking.
+  const busy = status !== "idle";
+
   async function analyze(prepare: () => Promise<{ blob: Blob; dataUrl: string }>) {
+    if (busy) return;
     setError("");
     try {
       setStatus("resizing");
@@ -150,6 +154,7 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
   }
 
   function enterByHand() {
+    if (busy) return;
     setError("");
     setBlank({
       id: newId(),
@@ -167,8 +172,6 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
     event.target.value = "";
     if (file) void analyze(() => downscale(file));
   }
-
-  const busy = status !== "idle";
 
   if (trip === undefined) {
     return <p className="text-sm text-slate-500">불러오는 중...</p>;
@@ -217,8 +220,8 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
           <button
             type="button"
             onClick={() => void analyze(placeholderImage)}
-            disabled={busy}
-            className="mt-3 w-full rounded-lg border border-amber-400 bg-white py-2 font-medium text-amber-900 disabled:opacity-50"
+            aria-disabled={busy}
+            className="mt-3 w-full rounded-lg border border-amber-400 bg-white py-2 font-medium text-amber-900 aria-disabled:opacity-50"
           >
             사진 없이 샘플로 테스트
           </button>
@@ -244,8 +247,9 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
               type="file"
               accept="image/*"
               capture={capture}
+              onClick={(e) => busy && e.preventDefault()}
               onChange={onFileChange}
-              disabled={busy}
+              aria-disabled={busy}
               className="sr-only"
             />
           </label>
@@ -281,8 +285,8 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
         type="button"
         ref={blank === null ? focusOnMount : undefined}
         onClick={enterByHand}
-        disabled={busy}
-        className="w-full rounded-xl border border-slate-300 bg-white py-3 text-sm font-medium text-slate-700 disabled:opacity-50"
+        aria-disabled={busy}
+        className="w-full rounded-xl border border-slate-300 bg-white py-3 text-sm font-medium text-slate-700 aria-disabled:opacity-50"
       >
         사진 없이 직접 입력
       </button>

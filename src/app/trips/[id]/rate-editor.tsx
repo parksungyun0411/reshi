@@ -32,6 +32,7 @@ export function RateEditor({ trip }: { trip: Trip }) {
   }
 
   async function loadReferenceRate() {
+    if (loading) return;
     setLoading(true);
     setError("");
     try {
@@ -73,8 +74,8 @@ export function RateEditor({ trip }: { trip: Trip }) {
       <button
         type="button"
         onClick={() => void loadReferenceRate()}
-        disabled={loading}
-        className="mt-2 text-teal-700 underline disabled:opacity-50"
+        aria-disabled={loading} // `disabled` would drop the focus
+        className="mt-2 text-teal-700 underline aria-disabled:opacity-50"
       >
         {loading ? "불러오는 중..." : "기준 환율 불러오기"}
       </button>

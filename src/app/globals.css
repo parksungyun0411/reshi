@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
+/* Keeps the focused element clear of the sticky header and of an error stuck to the bottom. */
+html {
+  scroll-padding: 4rem 0 6rem;
+}
+
 body {
+  /* Long URLs and names without spaces wrap instead of running off the screen. */
+  overflow-wrap: anywhere;
   background: #f8fafc;
   color: #0f172a;
   font-family:

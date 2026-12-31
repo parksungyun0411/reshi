@@ -3,7 +3,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { tripDatesError } from "@/lib/calendar-date";
 import { db, newId, SAVE_FAILED, type Member } from "@/lib/db/db";
 
@@ -18,6 +18,7 @@ export default function HomePage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
 
   function addMember() {
     const trimmed = memberName.trim();
@@ -33,6 +34,7 @@ export default function HomePage() {
 
   async function createTrip(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     if (!name.trim()) {
       setError("여행 이름을 입력해 주세요.");
       return;
@@ -108,8 +110,8 @@ export default function HomePage() {
             />
           </label>
 
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block text-sm">
+          <div className="flex flex-wrap gap-2">
+            <label className="block min-w-36 flex-1 text-sm">
               <span className="mb-1 block text-slate-600">시작일 (선택)</span>
               <input
                 type="date"
@@ -118,7 +120,7 @@ export default function HomePage() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-base"
               />
             </label>
-            <label className="block text-sm">
+            <label className="block min-w-36 flex-1 text-sm">
               <span className="mb-1 block text-slate-600">종료일 (선택)</span>
               <input
                 type="date"
@@ -147,6 +149,7 @@ export default function HomePage() {
               />
               <button
                 type="button"
+                ref={addButton}
                 onClick={addMember}
                 className="rounded-lg border border-teal-700 px-4 py-2 font-medium text-teal-700"
               >
@@ -159,7 +162,11 @@ export default function HomePage() {
                   <li key={member.id}>
                     <button
                       type="button"
-                      onClick={() => setMembers(members.filter((m) => m.id !== member.id))}
+                      onClick={() => {
+                        // the pressed button goes away with the member
+                        addButton.current?.focus();
+                        setMembers(members.filter((m) => m.id !== member.id));
+                      }}
                       aria-label={`${member.name} 삭제`}
                       className="rounded-full bg-teal-50 px-3 py-1 text-teal-800"
                     >
@@ -179,8 +186,8 @@ export default function HomePage() {
 
           <button
             type="submit"
-            disabled={saving}
-            className="w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50"
+            aria-disabled={saving} // `disabled` would drop the focus
+            className="w-full rounded-xl bg-teal-700 py-3 font-semibold text-white aria-disabled:opacity-50"
           >
             여행 만들기
           </button>

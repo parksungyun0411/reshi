@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { db, SAVE_FAILED, type ReceiptRecord } from "@/lib/db/db";
 import {
   AMOUNT_FIELDS,
@@ -41,6 +41,7 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
   const router = useRouter();
   const [draft, setDraft] = useState(() => toDraft(receipt));
   const [error, setError] = useState("");
+  const addButton = useRef<HTMLButtonElement>(null);
 
   function change(next: Partial<ReceiptDraft>) {
     setDraft((current) => ({ ...current, ...next }));
@@ -92,8 +93,9 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
           <input value={draft.storeName} onChange={(e) => change({ storeName: e.target.value })} className={INPUT} />
           {storeOriginal && <span className="mt-1 block text-xs text-slate-500">원문: {storeOriginal}</span>}
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block">
+        {/* one above the other where a full date does not fit in half the width */}
+        <div className="flex flex-wrap gap-2">
+          <label className="block min-w-36 flex-1">
             <span className="mb-1 block text-slate-600">날짜</span>
             <input
               type="date"
@@ -102,7 +104,7 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
               className={INPUT}
             />
           </label>
-          <label className="block">
+          <label className="block min-w-36 flex-1">
             <span className="mb-1 block text-slate-600">시간</span>
             <input
               type="time"
@@ -172,7 +174,11 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
                   </label>
                   <button
                     type="button"
-                    onClick={() => change({ items: draft.items.filter((_, i) => i !== index) })}
+                    onClick={() => {
+                      // the next item takes over this row, except when the last row goes away
+                      if (index === draft.items.length - 1) addButton.current?.focus();
+                      change({ items: draft.items.filter((_, i) => i !== index) });
+                    }}
                     aria-label={`${position} 삭제`}
                     className="shrink-0 px-2 py-2 text-red-600"
                   >
@@ -185,6 +191,7 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
         </ul>
         <button
           type="button"
+          ref={addButton}
           onClick={() =>
             change({ items: [...draft.items, { name: "", price: "", quantity: "", isDiscount: false }] })
           }

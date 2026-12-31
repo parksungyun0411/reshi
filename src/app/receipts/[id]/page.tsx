@@ -28,7 +28,7 @@ function ConfidenceBadge({ confidence, edited }: { confidence: number; edited: b
         ? ["확인 필요", "bg-amber-100 text-amber-800"]
         : ["인식 불안정", "bg-red-100 text-red-800"];
   return (
-    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${color}`}>
+    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${color}`}>
       {label} {percent}%
     </span>
   );
@@ -192,7 +192,7 @@ function SplitEditor({ receipt, members, onSave }: SplitEditorProps) {
               {member.name}
               {member.id === paidBy && <span className="ml-1 text-xs text-teal-700">결제</span>}
             </span>
-            <span className="font-semibold tabular-nums">{formatYen(shares[member.id] ?? 0)}</span>
+            <span className="shrink-0 font-semibold tabular-nums">{formatYen(shares[member.id] ?? 0)}</span>
           </li>
         ))}
       </ul>
@@ -362,7 +362,7 @@ export default function ReceiptPage() {
               {parsed.items.map((item, index) => (
                 <tr key={index} className="border-t border-slate-100 align-top">
                   <td className={`px-4 py-2.5 ${item.isDiscount ? "pl-8 text-red-600" : ""}`}>
-                    <span className="break-words">{showOriginal ? item.name : itemLabel(item, translated)}</span>
+                    <span>{showOriginal ? item.name : itemLabel(item, translated)}</span>
                     <span className="ml-1.5 space-x-1 whitespace-nowrap text-xs text-slate-500">
                       {item.quantity !== undefined && (
                         <span>
@@ -413,7 +413,7 @@ export default function ReceiptPage() {
       {error && (
         <p
           role="alert"
-          className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-md rounded-xl bg-red-700 p-4 text-sm text-white shadow-lg"
+          className="sticky bottom-4 z-10 rounded-xl bg-red-700 p-4 text-sm text-white shadow-lg"
         >
           {error}
         </p>
