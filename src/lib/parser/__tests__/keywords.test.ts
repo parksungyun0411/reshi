@@ -7,6 +7,7 @@ import {
   isAddressLine,
   META_RE,
   PHONE_RE,
+  startsLongerWord,
 } from "../keywords";
 
 describe("classifyLine", () => {
@@ -44,6 +45,37 @@ describe("classifyLine", () => {
     ["手巻おにぎりツナマヨ ※138", null],
     ["HOTEL アメニティ 300", null],
     ["ﾚｼﾞﾌﾞｸﾛ M ¥5", null],
+    // a keyword inside another label
+    ["合計数量 2", "itemCount"],
+    ["合計個数 2個", "itemCount"],
+    ["お買上数 2", "itemCount"],
+    ["お買上商品数 2", "itemCount"],
+    ["お買上金額 ¥498", "total"],
+    ["値引合計 -100", "discount"],
+    ["割引合計 -100", "discount"],
+    ["小計値引 -100", "discount"],
+    ["値引後合計 ¥398", "total"],
+    ["値引後小計 ¥398", "subtotal"],
+    ["税合計 ¥40", "tax"],
+    ["消費税合計 ¥40", "tax"],
+    ["税 8% ¥64", "tax"],
+    ["(税 ¥24)", "tax"],
+    ["免税 ¥500", null],
+    ["ポイント合計 120", "points"],
+    ["合計ポイント 120", "points"],
+    ["ポイント対象金額 ¥498", "points"],
+    ["ポイント値引 -100", "discount"],
+    ["お会計番号 12", null],
+    ["現計 ¥498", "payable"],
+    ["お支払金額 ¥498", "payable"],
+    ["お支払い ¥498", "payable"],
+    ["お支払い方法 クレジット", null],
+    ["領収金額 ¥498", "payable"],
+    ["ご利用金額 ¥498", "payable"],
+    ["お支払合計 ¥498", "total"],
+    ["総合計 ¥498", "total"],
+    ["お会計 ¥498", "total"],
+    ["ご請求額 ¥498", "total"],
   ])("%s -> %s", (line, expected) => {
     expect(classifyLine(line)).toBe(expected);
   });
@@ -99,5 +131,22 @@ describe("patterns", () => {
     expect(isAddressLine("新宿三丁目店")).toBe(false);
     expect(isAddressLine("町田駅前店")).toBe(false);
     expect(isAddressLine("居酒屋 とり吉")).toBe(false);
+    expect(isAddressLine("東京都港区芝 5")).toBe(true);
+    expect(isAddressLine("大阪市中央区難波 5")).toBe(true);
+    expect(isAddressLine("青森県")).toBe(true);
+  });
+
+  it.each(["北海道牛乳 1L ¥258", "北海道牛乳 258", "北海道牛乳", "青森県産りんご 258円", "青森県八戸市産いか ¥500", "中村屋あんぱん 120", "町村農場バター ¥980"])(
+    "does not take the product %s for an address",
+    (line) => {
+      expect(isAddressLine(line)).toBe(false);
+    },
+  );
+
+  it("tells a longer word from the label it starts with", () => {
+    const products = ["レジャーシート", "レジカゴバッグ", "レジン液", "レジ袋 中", "テーブルクロス", "卓上ミラー", "卓球ラケット", "会員カード ¥500", "伝票ホルダー", "携帯電話ケース", "No.1ポテト", "釣り竿", "釣具セット", "お返し用タオル", "お預かり袋", "割引シール", "クーポンブック", "レシートロール", "領収書用紙"];
+    const labels = ["レジ01", "レジ番号 12", "レジNo.12", "レジ担当 田中", "テーブル 12", "卓番 12", "会員番号 123", "会員カード 12345", "会員様", "伝票No 12", "電話番号 03", "No.12", "No.0012 担当 田中", "お釣り", "釣銭 100", "お釣り銭 100", "お返し ¥100", "お預り金 ¥1,000", "お預かり ¥1,000", "値引き ¥50", "値引額 ¥50", "割引券 ¥50", "割引後合計 ¥398", "クーポン利用 ¥50", "レシートNo 12", "領収書"];
+    expect(products.filter((line) => !startsLongerWord(line))).toEqual([]);
+    expect(labels.filter(startsLongerWord)).toEqual([]);
   });
 });

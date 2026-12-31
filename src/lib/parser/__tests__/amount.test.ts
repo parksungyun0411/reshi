@@ -96,6 +96,16 @@ describe("parseQuantity", () => {
     ["@1,980 ×2", { quantity: 2, unitPrice: 1980 }],
     ["2個 単価198", { quantity: 2, unitPrice: 198 }],
     ["生ビール ×2", { quantity: 2 }],
+    ["2 × ¥198", { quantity: 2, unitPrice: 198 }],
+    ["2×198", { quantity: 2, unitPrice: 198 }],
+    ["(2 × @198)", { quantity: 2, unitPrice: 198 }],
+    ["2 X 1,980円", { quantity: 2, unitPrice: 1980 }],
+    ["3 × ¥5", { quantity: 3, unitPrice: 5 }],
+    ["198 × 2", { quantity: 2 }],
+    ["¥198×2", { quantity: 2 }],
+    ["@198×2点", { quantity: 2, unitPrice: 198 }],
+    ["198円 × 2点", { quantity: 2 }],
+    ["単価198 × 2", { quantity: 2, unitPrice: 198 }],
   ])("%s", (input, expected) => {
     expect(parseQuantity(input)).toEqual(expected);
   });

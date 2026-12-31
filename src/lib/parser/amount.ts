@@ -57,15 +57,17 @@ export interface QuantityInfo {
   unitPrice?: number;
 }
 
-const COUNT_RE = /(?:^|[\s(])(\d{1,3})\s*[点コ個ケ](?=$|[\s)×xX@])/;
+const COUNT_RE = /(?:^|[\s(×xX])(\d{1,3})\s*[点コ個ケ](?=$|[\s)×xX@])/;
 // the lookahead keeps `単3アルカリ乾電池` (AA battery) from reading as a unit price
 const UNIT_PRICE_RE = new RegExp(String.raw`(?:@|単価?)\s*¥?(${NUMBER})(?=$|[\s)円×xX])`);
-const TIMES_RE = new RegExp(String.raw`(?:^|[\s\d点コ個ケ円(])[×xX]\s*¥?(${NUMBER})`);
+/** `2 × ¥198`, `2×198`: the first number is the count when only the second one can be a price. */
+const COUNT_FIRST_RE = new RegExp(String.raw`(?:^|[\s(])(\d{1,2})\s*[×xX]\s*(?:([@¥単][価¥\s]*)?(${NUMBER})(円)?)`);
+const TIMES_RE = new RegExp(String.raw`(?:^|[\s\d点コ個ケ円(])[×xX]\s*¥?(${NUMBER})(?!\d|\s*[点コ個ケ])`);
 
 /**
  * Read quantity markers: `2点`, `2コ`, `×2`, `@198`, `2点 ×198`, `3コ X 単298`.
- * `×N` is the quantity unless a count (`2点`) is already present, in which
- * case it is the unit price.
+ * `×N` is the quantity unless a count (`2点`, or the 2 of `2 × ¥198`) is
+ * already present, in which case it is the unit price.
  */
 export function parseQuantity(input: string): QuantityInfo | null {
   const text = normalizeText(input);
@@ -73,6 +75,11 @@ export function parseQuantity(input: string): QuantityInfo | null {
 
   const count = COUNT_RE.exec(text);
   if (count) info.quantity = Number(count[1]);
+  const countFirst = COUNT_FIRST_RE.exec(text);
+  if (countFirst) {
+    const price = Number(countFirst[3].replace(/,/g, ""));
+    if (countFirst[2] || countFirst[4] || price > 99) return { quantity: Number(countFirst[1]), unitPrice: price };
+  }
 
   const unit = UNIT_PRICE_RE.exec(text);
   if (unit) info.unitPrice = Number(unit[1].replace(/,/g, ""));

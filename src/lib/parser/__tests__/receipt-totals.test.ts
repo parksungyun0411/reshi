@@ -39,6 +39,7 @@ type Row = [name: string, items: string[], lines: string[], totals: Partial<Pars
 const PRICES_WITHOUT_TAX: Row[] = [
   // 小計, tax and 合計
   ["税抜 subtotals per rate", EXCLUDED, [...TWO_SUBTOTALS, "合計 ¥544"], onTop, 544],
+  ["税抜 subtotals per rate, the same 内消費税 twice", EXCLUDED, ["小計(税抜8%) ¥300", "小計(税抜10%) ¥200", "合計 ¥544 (内消費税等 ¥44)", "(内消費税等 ¥44)"], onTop, 544],
   ["税抜 subtotals per rate, 内消費税 summary", EXCLUDED, [...TWO_SUBTOTALS, "合計 ¥544", ...SUMMARY], onTop, 544],
   ["小計(税抜), 消費税 per rate", EXCLUDED, ["小計(税抜) ¥500", ...PLAIN, "合計(税込) ¥544"], { ...onTop, ...RATES }, 544],
   ["小計(税抜), 内消費税 summary only", EXCLUDED, ["小計(税抜) ¥500", "合計(税込) ¥544", ...SUMMARY], onTop, 544],
@@ -100,6 +101,7 @@ const PRICES_WITH_TAX: Row[] = [
   ["内税 per rate, empty 外税", INCLUDED, ["小計 ¥544", "外税 ¥0", ...UCHI, "合計 ¥544"], { ...inside, ...RATES }, 544],
   ["対象 and 内消費税 on one line", INCLUDED, ["小計 ¥544", "合計 ¥544", "(8%対象 ¥324 内消費税等 ¥24)", "(10%対象 ¥220 内消費税等 ¥20)"], inside, 544],
   ["内税 with 税抜対象額", INCLUDED, ["小計 ¥544", "(税抜8%対象額 ¥300)", UCHI[0], "(税抜10%対象額 ¥200)", UCHI[1], "合計 ¥544"], inside, 544],
+  ["both 対象 before both 消費税, ¥ and 円", INCLUDED, ["小計 ¥544", "8%対象 ¥324", "10%対象 220円", "消費税 ¥24", "消費税 20円", "合計 ¥544"], { ...inside, ...RATES }, 544],
   ["both 対象 before one 内消費税", INCLUDED, ["小計 ¥544", "合計 ¥544", "10%対象 ¥220", "8%対象 ¥324", "内消費税等 ¥44"], { ...inside, taxByRate: undefined }, 544],
   ["both 対象 before both 内消費税", INCLUDED, ["小計 ¥544", "合計 ¥544", "10%対象 ¥220", "8%対象 ¥324", "内消費税等 ¥20", "内消費税等 ¥24"], { ...inside, ...RATES }, 544],
   ["plain 消費税 before the 合計", INCLUDED, ["小計 ¥544", "消費税等 ¥44", "合計 ¥544"], inside, 544],
@@ -184,6 +186,64 @@ describe.each([
   });
 });
 
+describe("printed totals: the rate is next to the amount it is charged on", () => {
+  /** 278 at 8% and 220 at 10% with the tax, 258 and 200 without. The tax is 20 for both, 40 in all. */
+  const BASES: [string, "with tax" | "without tax" | "as the items"][] = [
+    ["R%対象", "as the items"],
+    ["R%対象額", "as the items"],
+    ["R%対象計", "as the items"],
+    ["R%課税対象額", "as the items"],
+    ["税率R%", "as the items"],
+    ["R%", "as the items"],
+    ["小計(R%)", "as the items"],
+    ["R%小計", "as the items"],
+    ["R%税込", "with tax"],
+    ["税込R%", "with tax"],
+    ["R%税込対象額", "with tax"],
+    ["R%税込合計", "with tax"],
+    ["小計(税込R%)", "with tax"],
+    ["R%税抜", "without tax"],
+    ["税抜R%", "without tax"],
+    ["R%税抜対象額", "without tax"],
+    ["本体(R%)", "without tax"],
+    ["小計(税抜R%)", "without tax"],
+  ];
+  const TAXES = ["内消費税", "内消費税等", "うち消費税", "内税", "内税額", "外税", "外税額", "消費税", "消費税等", "消費税額", "税額", "税"];
+  const LAYOUTS: Record<string, (bases: string[], tax: string) => string[]> = {
+    "one line": (bases, tax) => bases.map((base) => `${base} ${tax} ¥20`),
+    "one line in brackets": (bases, tax) => bases.map((base) => `(${base} ${tax} ¥20)`),
+    "two lines": (bases, tax) => bases.flatMap((base) => [base, `${tax} ¥20`]),
+    "two lines in brackets": (bases, tax) => bases.flatMap((base) => [`(${base})`, `(${tax} ¥20)`]),
+    "both, then the taxes": (bases, tax) => [...bases, `${tax} ¥20`, `${tax} ¥20`],
+    "both, then one tax": (bases, tax) => [...bases, `${tax} ¥40`],
+  };
+
+  it.each(Object.keys(LAYOUTS))("%s", (layout) => {
+    const wrong: string[] = [];
+    for (const included of [false, true]) {
+      const prices = included ? [278, 220] : [258, 200];
+      for (const [base, side] of BASES) {
+        const amounts = side === "with tax" ? [278, 220] : side === "without tax" ? [258, 200] : prices;
+        const bases = [8, 10].map((rate, i) => `${base.replace("R", String(rate))} ¥${amounts[i]}`);
+        for (const tax of TAXES) {
+          const taxLines = LAYOUTS[layout](bases, tax);
+          for (const subtotal of [[], [`小計 ¥${prices[0] + prices[1]}`]]) {
+            for (const lines of [[...taxLines, "合計 ¥498"], ["合計 ¥498", ...taxLines]]) {
+              // the tax is in the prices, or added before the 合計: the label has to agree
+              if (tax.startsWith("外") ? included : /^[内う]/.test(tax) && !included && lines[0] !== "合計 ¥498") continue;
+              const receipt = read([`牛乳 ¥${prices[0]}`, `洗剤 ¥${prices[1]}`], [...subtotal, ...lines]);
+              const { total, tax: read40, taxIncluded } = receipt.totals;
+              if (total === 498 && read40 === 40 && taxIncluded === included && receipt.warnings.length === 0 && fill(receipt) === 498) continue;
+              wrong.push([...subtotal, ...lines].join(" / "));
+            }
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+});
+
 describe("printed totals: every combination of the lines", () => {
   const SUBTOTALS = {
     none: () => [],
@@ -236,21 +296,20 @@ describe("printed totals: every combination of the lines", () => {
         tax === (taxPrinted ? 44 : undefined) &&
         (!taxPrinted || taxIncluded === undefined || taxIncluded === included) &&
         (totalPrinted ? receipt.warnings.length === 0 : receipt.warnings.includes(NO_TOTAL)) &&
-        // with nothing printed about the tax and no total there is only the item sum to go by
-        (filled === 544 || (filled === "ask" && !(taxPrinted && totalPrinted)) || (!taxPrinted && !totalPrinted))
+        (filled === 544 || (filled === "ask" && !(taxPrinted && totalPrinted)))
       );
     });
     expect(wrong.map(({ name }) => name)).toEqual([]);
   });
 
   it("warns about a misread total, and does not fill in a wrong one either", () => {
-    const wrong = receipts.filter(({ items, lines, taxPrinted, totalPrinted }) => {
+    const wrong = receipts.filter(({ items, lines, totalPrinted }) => {
       if (!totalPrinted) return false;
       const receipt = read(items, lines.map((line) => (line.startsWith("合計") ? line.replace("544", "844") : line)));
       return !(
         receipt.totals.total === 844 &&
         receipt.warnings.length > 0 &&
-        (!taxPrinted || [544, "ask"].includes(fill(receipt)))
+        [544, "ask"].includes(fill(receipt))
       );
     });
     expect(wrong.map(({ name }) => name)).toEqual([]);

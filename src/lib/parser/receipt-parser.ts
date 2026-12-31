@@ -4,6 +4,7 @@ import {
   extractLooseTrailingAmount,
   extractTrailingAmount,
   parseQuantity,
+  type QuantityInfo,
   stripQuantityTokens,
 } from "./amount";
 import {
@@ -15,6 +16,7 @@ import {
   META_RE,
   PHONE_RE,
   REDUCED_TAX_LEGEND_RE,
+  startsLongerWord,
   TAX_LINE_RE,
   type KeywordKind,
 } from "./keywords";
@@ -116,13 +118,21 @@ function buildItem(rawName: string, price: number, priceMarker: string): DraftIt
   const quantity = INLINE_QUANTITY_RE.exec(item.name);
   if (quantity) {
     const count = Number(quantity[1] ?? quantity[2]);
-    if (count > 0) {
+    // `卵 10個 ¥258` is a pack of 10
+    if (count > 0 && (quantity[1] || price % count === 0)) {
       item.name = item.name.slice(0, quantity.index).trim();
       item.quantity = count;
       if (price % count === 0) item.unitPrice = price / count;
     }
   }
   return item;
+}
+
+const discountSum = (items: ParsedItem[]) => items.reduce((sum, item) => sum + (item.isDiscount ? item.price : 0), 0);
+
+/** `値引合計 -100`: the discounts already read, printed once more. */
+function repeatsDiscounts(text: string, amount: number, read: number): boolean {
+  return /[計額]/.test(text) && -Math.abs(amount) === read;
 }
 
 interface BodyResult {
@@ -134,6 +144,13 @@ interface BodyResult {
   taxLines: string[];
 }
 
+/** A name line whose price has not been printed yet. */
+interface PendingItem {
+  text: string;
+  index: number;
+  quantity?: QuantityInfo;
+}
+
 /** Walk the receipt top-down collecting item lines until the first 小計/合計 line. */
 function parseBody(lines: string[]): BodyResult {
   const items: DraftItem[] = [];
@@ -141,7 +158,7 @@ function parseBody(lines: string[]): BodyResult {
   const taxLines: string[] = [];
   let firstItemIndex = -1;
   let endIndex = lines.length;
-  let pending: { text: string; index: number } | null = null;
+  let pending: PendingItem | null = null;
 
   const dropPending = () => {
     if (pending && firstItemIndex !== -1) unreadable.push(pending.text);
@@ -155,32 +172,38 @@ function parseBody(lines: string[]): BodyResult {
   for (let i = 0; i < lines.length; i++) {
     const text = lines[i];
     if (!text) continue;
-    const trailing = extractTrailingAmount(text);
+    const lastAmount = extractTrailingAmount(text);
+    // the 2 of `198 × 2` is no price
+    const isQuantity = lastAmount && /[×xX]$/.test(lastAmount.rest) && stripQuantityTokens(text) === "";
+    const trailing = isQuantity ? null : lastAmount;
     const isTaxLine = TAX_LINE_RE.test(compactText(text));
     const label = classifyLine(text);
     // `ラーメン 内税 ¥900` is a product
-    const isTaxedItem = trailing && !isTaxLine && (label === "tax" || label === "taxIncluded" || label === "taxExcluded");
-    const kind = isTaxedItem ? null : label;
+    const isTaxedItem = !isTaxLine && (label === "tax" || label === "taxIncluded" || label === "taxExcluded");
+    const price = trailing ?? extractTrailingAmount(lines[i + 1] ?? "");
+    const isPriced = price !== null && price.amount > 0 && (trailing !== null || price.rest === "");
+    const isProduct = isPriced && (isTaxedItem || startsLongerWord(text));
+    const kind = isProduct ? null : label;
 
     // Without either line, the payment printed under the tax ends the items.
-    if (kind === "subtotal" || kind === "total" || (taxLines.length > 0 && detectPaymentMethod(text))) {
+    if (kind === "subtotal" || kind === "total" || kind === "payable" || (taxLines.length > 0 && detectPaymentMethod(text))) {
       if (items.length === 0) continue;
       endIndex = i;
       break;
     }
 
     if (kind === "discount") {
-      const amount = extractTrailingAmount(text)?.amount ?? extractLooseTrailingAmount(text);
+      const amount = trailing?.amount ?? extractLooseTrailingAmount(text);
       dropPending();
-      if (amount !== null && amount !== 0 && items.length > 0) {
-        const name = extractTrailingAmount(text)?.rest || text;
+      if (amount !== null && amount !== 0 && items.length > 0 && !repeatsDiscounts(text, amount, discountSum(items))) {
+        const name = trailing?.rest || text;
         items.push({ name, price: -Math.abs(amount), isDiscount: true, reduced: false });
       }
       continue;
     }
 
     // Addresses only appear in the header; past the first item a 町/市 is part of a product name.
-    if (isTaxLine || isHeaderNoise(text, kind) || (items.length === 0 && isAddressLine(text))) {
+    if (isTaxLine || (!isProduct && isHeaderNoise(text, kind)) || (items.length === 0 && isAddressLine(text))) {
       dropPending();
       if (isTaxLine && items.length > 0) taxLines.push(text);
       continue;
@@ -190,7 +213,7 @@ function parseBody(lines: string[]): BodyResult {
 
     // `(2点 ×869)` or `3コ X 単298 ¥894`: detail for the item above, or the price of a name-only line
     if (quantity && stripQuantityTokens(trailing ? trailing.rest : text) === "") {
-      const held: { text: string; index: number } | null = pending;
+      const held = pending as PendingItem | null;
       pending = null;
       if (held) {
         const price =
@@ -200,6 +223,8 @@ function parseBody(lines: string[]): BodyResult {
             : undefined);
         if (price !== undefined) {
           addItem({ ...buildItem(held.text, price, trailing?.marker ?? ""), ...quantity }, held.index);
+        } else {
+          pending = { ...held, quantity };
         }
       } else if (items.length > 0) {
         const last = items[items.length - 1];
@@ -214,9 +239,9 @@ function parseBody(lines: string[]): BodyResult {
         addItem(buildItem(trailing.rest, trailing.amount, trailing.marker), i);
       } else if (trailing.rest === "" && pending) {
         // two-line item: name on one line, amount alone on the next
-        const held: { text: string; index: number } = pending;
+        const held: PendingItem = pending;
         pending = null;
-        addItem(buildItem(held.text, trailing.amount, trailing.marker), held.index);
+        addItem({ ...buildItem(held.text, trailing.amount, trailing.marker), ...held.quantity }, held.index);
       }
       continue;
     }
@@ -241,7 +266,9 @@ function parseStore(header: string[], allLines: string[]): ParsedStore {
       if (address.length < 2) address.push(text);
       return;
     }
-    if (isHeaderNoise(text, kind)) return;
+    // `釣具のポイント` is a store, `レシートをお持ちください` is not
+    const isName = startsLongerWord(text) && !/を|ます|くださ/.test(text);
+    if (!isName && isHeaderNoise(text, kind)) return;
     if (nameIndex === -1) {
       store.name = text;
       nameIndex = i;
@@ -267,7 +294,7 @@ function parseStore(header: string[], allLines: string[]): ParsedStore {
 }
 
 /** Before a tax printed after another amount: `合計 ¥544 (内消費税等 ¥44)`, `(8%対象 ¥300 外税 ¥24)`. */
-const SECOND_AMOUNT_RE = /(?<=\d円?\)?)(?!円) ?(?=\(?[^\d()%]*(?:消費税|[内外]税|税額).*\d)/;
+const SECOND_AMOUNT_RE = /(?<=\d円?\)?)(?!円) ?(?=\(?[^\d()%]*(?:消費税|[内外]税|税額|(?<!\p{L})税(?!\p{L})).*\d)/u;
 
 /** Normalized line, with a tax printed after a total or a 対象 as a line of its own. The tax of a single item is left out. */
 function splitTax(line: string): string[] {
@@ -300,7 +327,8 @@ interface TotalsResult {
 }
 
 /** Collect every amount under its label, then compare them with the item sum to tell what each one is. */
-function parseTotals(lines: string[], pricesSum: number | undefined): TotalsResult {
+function parseTotals(lines: string[], items: ParsedItem[]): TotalsResult {
+  const pricesSum = items.length > 0 ? itemSum(items) : undefined;
   const totals: ParsedTotals = {};
   const nothing = (): Printed => ({ byRate: {} });
   const taxes = { taxExcluded: nothing(), tax: nothing(), taxIncluded: nothing() };
@@ -309,7 +337,8 @@ function parseTotals(lines: string[], pricesSum: number | undefined): TotalsResu
     total: { plain: nothing(), beforeTax: nothing(), afterTax: nothing() },
   };
   const plainTotals: number[] = [];
-  /** Rates of the `8%対象` lines whose tax has not been printed yet. */
+  let payable: number | undefined;
+  /** Rates of the `8%対象`, `8%税込`, `小計(8%)` lines whose tax has not been printed yet. */
   let baseRates: TaxRate[] = [];
   let sawTaxOnTop = false;
   let sawTaxInside = false;
@@ -328,21 +357,24 @@ function parseTotals(lines: string[], pricesSum: number | undefined): TotalsResu
     if (REDUCED_TAX_LEGEND_RE.test(compact)) hasReducedLegend = true;
     if (method && (!totals.paymentMethod || totals.paymentMethod === "cash")) totals.paymentMethod = method;
 
+    const isBase = kind === "taxableBase" || kind === "subtotal" || kind === "total" || (kind === null && amount !== null);
+    // not `※印は軽減税率(8%)対象商品です`
+    if (rate && isBase && !(amount === null && REDUCED_TAX_LEGEND_RE.test(compact))) {
+      baseRates = baseRates.includes(rate) ? [rate] : [...baseRates, rate];
+    }
+
     switch (kind) {
       case "itemCount": {
-        const count = /(\d+)点?$/.exec(compact);
+        const count = /(\d+)[点個コ]?$/.exec(compact);
         if (count) totals.itemCount = Number(count[1]);
         break;
       }
-      case "taxableBase":
-        // not `※印は軽減税率(8%)対象商品です`
-        if (rate && !(amount === null && REDUCED_TAX_LEGEND_RE.test(compact))) baseRates.push(rate);
-        break;
       case "taxIncluded":
       case "taxExcluded":
       case "tax": {
-        // Under several 対象 lines there is either one tax for each, or one for all of them.
-        const next = lines.slice(index).findIndex((line) => classifyLine(line) !== kind || parseRate(line));
+        // Under several base lines there is either one tax for each, or one for all of them.
+        const letters = (line: string) => line.replace(/円|[^\p{L}]/gu, "");
+        const next = lines.slice(index).findIndex((line) => letters(line) !== letters(text) || parseRate(line));
         const isForAll = baseRates.length > 1 && baseRates.length !== (next === -1 ? lines.length - index : next);
         const taxRate = rate ?? (isForAll ? undefined : baseRates[0]);
         baseRates = rate || isForAll ? [] : baseRates.slice(1);
@@ -358,12 +390,19 @@ function parseTotals(lines: string[], pricesSum: number | undefined): TotalsResu
       case "subtotal":
       case "total": {
         const side = BEFORE_TAX_RE.test(compact) ? "beforeTax" : AFTER_TAX_RE.test(compact) ? "afterTax" : "plain";
-        if (side === "afterTax") sawTaxInside = true;
+        if (side === "afterTax" && kind === "subtotal") sawTaxInside = true;
         if (amount === null) break;
         add(sums[kind][side], amount, rate);
-        if (kind === "total" && side === "plain" && !rate) plainTotals.push(amount);
+        if (kind === "total" && !rate) {
+          // a tax printed further down is for all of it, unless a rate comes with it
+          baseRates = [];
+          if (side === "plain") plainTotals.push(amount);
+        }
         break;
       }
+      case "payable":
+        payable ??= amount ?? undefined;
+        break;
       case "paid":
         sawPaidLabel = true;
         if (amount !== null) totals.paid ??= amount;
@@ -372,7 +411,9 @@ function parseTotals(lines: string[], pricesSum: number | undefined): TotalsResu
         if (amount !== null) totals.change ??= amount;
         break;
       case "discount":
-        if (amount !== null) totals.discount = (totals.discount ?? 0) - Math.abs(amount);
+        if (amount !== null && !repeatsDiscounts(text, amount, totals.discount ?? discountSum(items))) {
+          totals.discount = (totals.discount ?? 0) - Math.abs(amount);
+        }
         break;
       default:
         if (method === "cash" && amount !== null) totals.paid ??= amount;
@@ -388,17 +429,22 @@ function parseTotals(lines: string[], pricesSum: number | undefined): TotalsResu
   totals.tax = tax;
   if (ratedTax !== undefined && ratedTax === tax) totals.taxByRate = taxByRate;
 
-  // `合計 ¥500 / 消費税 ¥44 / 総合計 ¥544`: the first one is not what was charged
+  const discount = totals.discount ?? 0;
   const firstTotal = plainTotals[0];
+  /** What the 合計 should be: `合計 ¥500 / 消費税 ¥44 / 総合計 ¥544` prints another one first. */
+  const charged = pricesSum === undefined ? undefined : pricesSum + discount;
+  const expected = (tax ? [(charged ?? NaN) + tax, firstTotal + tax, charged] : [charged]).find(
+    (amount) => amount !== undefined && plainTotals.includes(amount),
+  );
   const total =
     sums.total.afterTax.all ??
-    plainTotals.find((amount) => tax && amount === firstTotal + tax) ??
+    expected ??
     firstTotal ??
     sumOf(sums.total.afterTax) ??
-    sumOf(sums.total.plain);
+    sumOf(sums.total.plain) ??
+    payable;
   totals.total = total;
 
-  const discount = totals.discount ?? 0;
   const subtotal = sumOf(sums.subtotal.plain);
   const beforeTax = sumOf(sums.subtotal.beforeTax);
   const afterTax = sumOf(sums.subtotal.afterTax);
@@ -426,7 +472,8 @@ function parseTotals(lines: string[], pricesSum: number | undefined): TotalsResu
 
   if (tax) totals.taxIncluded = addsTax === undefined ? undefined : !addsTax;
   else if (addsTax || sawTaxOnTop) totals.taxIncluded = false;
-  else if (sawTaxInside) totals.taxIncluded = true;
+  // a 合計(税込) says nothing about the prices unless they add up to it
+  else if (sawTaxInside || (charged === total && sumOf(sums.total.afterTax) !== undefined)) totals.taxIncluded = true;
 
   // The one that adds up the prices as they are printed, not one worked out from them.
   const added = beforeTax ?? totalBeforeTax;
@@ -435,6 +482,16 @@ function parseTotals(lines: string[], pricesSum: number | undefined): TotalsResu
 }
 
 const itemSum = (items: ParsedItem[]) => items.reduce((sum, item) => sum + item.price, 0);
+
+/** Whether the tax is 8 to 10% of the prices, give or take a yen for every item it was rounded on. */
+export function isTaxInRange({ items, totals: { tax = 0, taxIncluded, discount = 0 } }: Pick<ParsedReceipt, "items" | "totals">) {
+  const charged = itemSum(items) + discount;
+  const slack = Math.max(2, items.length);
+  const low = taxIncluded === false ? charged * 0.08 : (charged * 8) / 108;
+  const high = taxIncluded ? (charged * 10) / 110 : charged * 0.1;
+  return tax >= low - slack && tax <= high + slack;
+}
+
 const near = (a: number, b: number | undefined) => b !== undefined && Math.abs(a - b) <= 1;
 
 /** Cross-check the amounts and the header. Also run again after the user corrects a receipt. */
@@ -485,6 +542,9 @@ export function scoreReceipt(
     // Without a 小計 the items stand in for it, unless they were already warned about.
     const agrees = subtotal === undefined ? !itemsAddUp || tax === undefined || reachesTotal(sum) : reachesTotal(subtotal);
     if (!agrees) warnings.push("소계와 소비세를 더한 값이 합계와 다릅니다.");
+    else if (tax && taxIncluded !== false && itemsAddUp && !isTaxInRange({ items, totals })) {
+      warnings.push(`소비세(${tax}엔)가 품목 금액의 8~10%와 맞지 않습니다.`);
+    }
     if (totals.paid !== undefined) {
       if (totals.paid - (totals.change ?? 0) === total) confidence += 0.2;
       else warnings.push("받은 금액에서 거스름돈을 뺀 값이 합계와 다릅니다.");
@@ -521,8 +581,8 @@ export function parseReceipt(ocr: OcrResult): ParsedReceipt {
   const store = parseStore(lines.slice(0, headerEnd), lines);
   const { totals, hasReducedLegend } =
     body.items.length > 0
-      ? parseTotals([...body.taxLines, ...lines.slice(body.endIndex)], itemSum(body.items))
-      : parseTotals(lines, undefined);
+      ? parseTotals([...body.taxLines, ...lines.slice(body.endIndex)], body.items)
+      : parseTotals(lines, []);
 
   let purchasedAt: string | undefined;
   for (const text of lines) {

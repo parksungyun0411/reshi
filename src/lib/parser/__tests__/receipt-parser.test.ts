@@ -367,7 +367,7 @@ describe("parseReceipt: restaurant-izakaya (messy, no subtotal)", () => {
   });
 
   it("reads the total", () => {
-    expect(receipt.totals).toEqual({ total: 6190, taxIncluded: true });
+    expect(receipt.totals).toEqual({ total: 6190 });
   });
 
   it("degrades gracefully with warnings", () => {
@@ -406,6 +406,11 @@ describe("parseReceipt: edge cases", () => {
     expect(receipt.items).toEqual([{ name: "コーヒー", price: 150 }]);
   });
 
+  it.each(["釣具のポイント", "レジェンド食堂", "北海道物産館"])("takes %s for the store name", (name) => {
+    expect(parseReceipt(ocrFromLines([name, "東京都港区芝 5", "レシートをお持ちください", "お茶 ¥120"])).store).toEqual({ name, address: "東京都港区芝 5" });
+    expect(parseReceipt(ocrFromLines(["レシートをお持ちください", name, "お茶 ¥120"])).store.name).toBe(name);
+  });
+
   it("flags a paid/change mismatch", () => {
     const receipt = parseReceipt(
       ocrFromLines(["テスト商店", "2024/01/02", "パン 200", "合計 200", "お預り 1,000", "お釣り 700"]),
@@ -432,6 +437,82 @@ describe("parseReceipt: edge cases", () => {
   it("keeps a product whose name contains 町 after the first item", () => {
     const receipt = parseReceipt(ocrFromLines(["酒屋", "ビール 300", "下町のナポレオン 720ml 1,480", "合計 1,780"]));
     expect(receipt.items.map((item) => item.name)).toEqual(["ビール", "下町のナポレオン 720ml"]);
+  });
+
+  it.each([
+    ["on one line", (name: string) => [`${name} ¥258`]],
+    ["without ¥", (name: string) => [`${name} 258`]],
+    ["with the price on the next line", (name: string) => [name, "¥258"]],
+  ])("reads products whose names contain a keyword, %s", (_, print) => {
+    const names = ["北海道牛乳 1L", "青森県産りんご", "中村屋あんぱん", "レジャーシート", "レジカゴバッグ", "テーブルクロス", "卓上ミラー", "携帯電話ケース", "No.1ポテト", "釣り竿", "お返し用タオル", "割引シール", "クーポンブック", "レシートロール", "伝票ホルダー", "消費税の本"];
+    for (const name of names) {
+      for (const items of [[...print(name), "洗剤 ¥240"], ["洗剤 ¥240", ...print(name)]]) {
+        const receipt = parseReceipt(ocrFromLines(["ローソン", "2024/06/12", ...items, "小計 ¥498", "合計 ¥498", "クレジット"]));
+        expect(receipt.items.map((item) => item.name).sort()).toEqual([name, "洗剤"].sort());
+        expect(receipt.store).toEqual({ name: "ローソン" });
+        expect(receipt.warnings).toEqual([]);
+      }
+    }
+  });
+
+  it("does not take a register, member or table number for an item", () => {
+    const lines = ["レジ01", "レジ番号 12", "担当 田中 012", "責任者 田中 12", "伝票番号 1234", "テーブル 12", "卓番 12", "会員番号 12345", "会員カード 12345", "No.0012 担当 田中", "電話番号 03-0000-0001", "レシートNo 0012", "合計ポイント 120", "ポイント対象金額 ¥498"];
+    const receipt = parseReceipt(ocrFromLines(["ローソン", "2024/06/12", ...lines, "牛乳 ¥258", ...lines, "洗剤 ¥240", ...lines, "合計 ¥498", "クレジット"]));
+    expect(receipt.items.map((item) => item.price)).toEqual([258, 240]);
+    expect(receipt.warnings).toEqual([]);
+  });
+
+  it.each([
+    ["値引合計 -100", ["牛乳 ¥378", "値引 -60", "洗剤 ¥220", "値引 -40"]],
+    ["割引額計 ¥100", ["牛乳 ¥378", "割引 -100", "洗剤 ¥220"]],
+    ["値引合計 -100", ["牛乳 ¥378", "洗剤 ¥220"]],
+    ["合計数量 2", ["牛乳 ¥278", "洗剤 ¥220"]],
+    ["お買上数 2", ["牛乳 ¥278", "洗剤 ¥220"]],
+    ["合計個数 2個", ["牛乳 ¥278", "洗剤 ¥220"]],
+    ["ポイント合計 120", ["牛乳 ¥278", "洗剤 ¥220"]],
+    ["お会計番号 12", ["牛乳 ¥278", "洗剤 ¥220"]],
+  ])("does not take %s for the total", (line, items) => {
+    for (const lines of [[...items, line, "合計 ¥498"], [...items, line, "小計 ¥498", "合計 ¥498"], [...items, "合計 ¥498", line]]) {
+      const receipt = parseReceipt(ocrFromLines(["ローソン", "2024/06/12", ...lines, "クレジット"]));
+      expect(receipt.totals.total).toBe(498);
+      expect(receipt.warnings).toEqual([]);
+    }
+  });
+
+  it.each(["現計 ¥498", "お支払金額 ¥498", "領収金額 ¥498", "ご利用金額 ¥498"])("uses %s when there is no 合計", (line) => {
+    const read = (lines: string[]) => parseReceipt(ocrFromLines(["ローソン", "2024/06/12", "牛乳 ¥278", "洗剤 ¥220", ...lines]));
+    expect(read([line])).toMatchObject({ totals: { total: 498 }, warnings: [] });
+    expect(read(["合計 ¥600", line]).totals.total).toBe(600);
+  });
+
+  it("subtracts a discount printed as 小計値引", () => {
+    const receipt = parseReceipt(ocrFromLines(["ローソン", "2024/06/12", "牛乳 ¥600", "小計 ¥600", "小計値引 -100", "合計 ¥500", "クレジット"]));
+    expect(receipt).toMatchObject({ totals: { subtotal: 600, discount: -100, total: 500 }, warnings: [] });
+  });
+
+  it.each(["2 × ¥198", "2×198", "2点 × 198", "(2点 ×198)", "@198 × 2", "198 × 2", "198円 × 2点", "¥198×2"])(
+    "reads the quantity of %s, on the line of the price, under it or above it",
+    (line) => {
+      for (const lines of [["キットカット", `${line} ¥396`], ["キットカット ¥396", line], ["キットカット", line, "¥396"]]) {
+        const { items, warnings } = parseReceipt(ocrFromLines(["ローソン", "2024/06/12", ...lines, "合計 ¥396", "クレジット"]));
+        expect(items).toMatchObject([{ name: "キットカット", price: 396, quantity: 2 }]);
+        expect(warnings).toEqual([]);
+      }
+    },
+  );
+
+  it("takes 10個 for the size of the pack when the price does not divide by it", () => {
+    const read = (line: string) => parseReceipt(ocrFromLines(["ローソン", line])).items[0];
+    expect(read("卵 10個 ¥258")).toEqual({ name: "卵 10個", price: 258 });
+    expect(read("おにぎり 2個 ¥240")).toEqual({ name: "おにぎり", price: 240, quantity: 2, unitPrice: 120 });
+  });
+
+  it("warns when the tax in the prices is not 8 to 10% of them", () => {
+    const read = (tax: string) => parseReceipt(ocrFromLines(["ローソン", "2024/06/12", "牛乳 ¥278", "洗剤 ¥220", "合計 ¥498", tax, "クレジット"])).warnings;
+    expect(read("(内消費税等 ¥40)")).toEqual([]);
+    expect(read("(内消費税等 ¥0)")).toEqual([]);
+    expect(read("(内消費税等 ¥20)")).toEqual(["소비세(20엔)가 품목 금액의 8~10%와 맞지 않습니다."]);
+    expect(read("(内消費税等 ¥400)")).toEqual(["소비세(400엔)가 품목 금액의 8~10%와 맞지 않습니다."]);
   });
 
   it("does not assign tax rates when the receipt has no reduced-rate marking", () => {
