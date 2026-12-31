@@ -180,6 +180,37 @@ describe("applyDraft", () => {
     expect(changesOf(applyDraft(receipt, draft, members)).parsed.totals.total).toBe(1000);
   });
 
+  it.each<[string, string[], number | "ask"]>([
+    ["the total was misread and no tax was read", ["小計 ¥500", "合計 ¥844"], "ask"],
+    ["neither a total nor a tax was read", ["小計 ¥500"], "ask"],
+    ["the tax on top was not read", ["小計(税抜) ¥500"], "ask"],
+    ["half of the tax on top was read", ["小計(税抜) ¥500", "外税 ¥24"], "ask"],
+    ["half of the tax was read, and the total disagrees", ["小計(税抜) ¥500", "外税 ¥24", "合計 ¥544"], "ask"],
+    ["an item is missing", ["小計(税込) ¥844", "(内消費税等 ¥40)"], "ask"],
+    ["the total is the item sum", ["小計 ¥500", "合計 ¥500"], 500],
+    ["the total was misread, but not the tax inside", ["小計(税込) ¥500", "(内消費税等 ¥40)", "合計 ¥800"], 500],
+    ["the total was misread, but not the tax on top", ["小計 ¥500", "外税 ¥44", "合計 ¥844"], 544],
+  ])("fills the emptied total of a scan only when it can tell: %s", (_, lines, filled) => {
+    const texts = ["ローソン", "2024/06/12", "おにぎり ¥300", "ボールペン ¥200", ...lines];
+    const bbox = { x0: 0, y0: 0, x1: 1, y1: 1 };
+    const parsed = parseReceipt({ fullText: texts.join("\n"), lines: texts.map((text) => ({ text, bbox, words: [] })) });
+    const receipt = { parsed, translated: {} };
+    const draft = toDraft(receipt);
+    draft.amounts.total = "";
+    const result = applyDraft(receipt, draft, members);
+    if (filled === "ask") expect(result).toMatchObject({ ok: false, error: expect.stringContaining("합계를 입력") });
+    else expect(changesOf(result).parsed.totals.total).toBe(filled);
+  });
+
+  it("fills the emptied total once the corrected items lead to the one that was read", () => {
+    const receipt = { parsed: parseReceipt(izakaya), translated: {} };
+    const draft = toDraft(receipt);
+    draft.amounts.total = "";
+    expect(applyDraft(receipt, draft, members).ok).toBe(false);
+    draft.items.push({ name: "계란말이", price: "680", quantity: "", isDiscount: false });
+    expect(changesOf(applyDraft(receipt, draft, members)).parsed).toMatchObject({ totals: { total: 6190 }, warnings: [] });
+  });
+
   it("warns when the typed total leaves out the tax printed on top", () => {
     const receipt = familyMartReceipt();
     const draft = toDraft(receipt);

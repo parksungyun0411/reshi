@@ -1,7 +1,7 @@
 import { isCalendarDate } from "../calendar-date";
 import type { ReceiptRecord } from "../db/db";
 import { normalizeText } from "../parser/normalize";
-import { scoreReceipt } from "../parser/receipt-parser";
+import { isTaxInRange, scoreReceipt } from "../parser/receipt-parser";
 import type { ParsedItem, ParsedReceipt, ParsedTotals, PaymentMethod } from "../parser/types";
 import { computeShares, totalFromItems } from "../split/receipt-split";
 
@@ -128,12 +128,26 @@ function editTotals({ amounts, paymentMethod }: ReceiptDraft, before: ParsedTota
   return totals;
 }
 
+/** Why the corrected items do not tell what was charged, or null when they do. */
+function whyTotalIsUnknown(before: ParsedReceipt, edited: Pick<ParsedReceipt, "items" | "totals">): string | null {
+  const { tax, taxIncluded, subtotal, discount = 0 } = edited.totals;
+  if (tax && taxIncluded === undefined) return "소비세가 품목 금액에 들어 있는지 알 수 없어";
+  const isScan = before.rawLines.length > 0;
+  if (!isScan || totalFromItems(before.items, before.totals) === before.totals.total) return null;
+  // The amounts that were read never led to the printed total, so the items need another amount that agrees.
+  if (taxIncluded === undefined) return "소비세가 따로 붙는지 영수증에서 확인하지 못해";
+  if (tax === undefined && !taxIncluded) return before.totals.tax === undefined ? "따로 붙는 소비세를 읽지 못해" : null;
+  const sum = edited.items.reduce((acc, item) => acc + item.price, 0);
+  if (subtotal !== undefined && sum !== subtotal && sum + discount !== subtotal) return "품목 합계가 소계와 맞지 않아";
+  if (tax) return isTaxInRange(edited) ? null : "소비세가 품목 금액의 8~10%와 맞지 않아";
+  return subtotal === undefined ? "품목 합계를 견주어 볼 금액이 없어" : null;
+}
+
 /**
  * Turn an edited form into the record fields to store. Split assignments are
  * keyed by item index, so they are moved along with their items, and the
  * shares, confidence and warnings are computed again from the corrected data.
- * An empty total is worked out from the items, unless there is a tax that may or may not be in the prices,
- * or one on top of them that was not read.
+ * An empty total is worked out from the items, unless `whyTotalIsUnknown`.
  */
 export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, memberIds: string[]): EditResult {
   const before = receipt.parsed;
@@ -157,13 +171,10 @@ export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, member
   const totals = editTotals(draft, before.totals);
   if (typeof totals === "string") return { ok: false, error: totals };
   if (totals.total === undefined && items.length > 0) {
-    if (totals.tax && totals.taxIncluded === undefined) {
-      return { ok: false, error: "소비세가 품목 금액에 들어 있는지 알 수 없어 합계를 계산하지 못했습니다. 합계를 입력해 주세요." };
-    }
-    if (totals.tax === undefined && before.totals.tax === undefined && totals.taxIncluded === false) {
-      return { ok: false, error: "따로 붙는 소비세를 읽지 못해 합계를 계산하지 못했습니다. 합계를 입력해 주세요." };
-    }
-    totals.total = totalFromItems(items, totals);
+    const total = totalFromItems(items, totals);
+    const reason = total === before.totals.total ? null : whyTotalIsUnknown(before, { items, totals });
+    if (reason) return { ok: false, error: `${reason} 합계를 계산하지 못했습니다. 합계를 입력해 주세요.` };
+    totals.total = total;
   }
 
   const translated = { ...receipt.translated };

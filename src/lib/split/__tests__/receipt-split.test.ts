@@ -60,6 +60,11 @@ describe("computeShares", () => {
             change(draft);
             if (clearTotal) draft.amounts.total = "";
             const result = applyDraft({ ...receipt, split: { ...split, mode } }, draft, members);
+            if (clearTotal && fixture === izakaya) {
+              // one line of it is unreadable, so its items never added up to the printed total
+              expect(result).toMatchObject({ ok: false, error: expect.stringContaining("합계를 입력") });
+              continue;
+            }
             if (!result.ok) throw new Error(result.error);
             const shares = result.changes.split?.shares ?? {};
             expect(Object.values(shares).every(Number.isInteger)).toBe(true);
