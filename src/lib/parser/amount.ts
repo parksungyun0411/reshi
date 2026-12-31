@@ -2,12 +2,12 @@ import { normalizeText } from "./normalize";
 
 const NUMBER = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)`;
 const AMOUNT = String.raw`-?¥?-?${NUMBER}円?-?`;
-/** Markers printed next to a price: reduced-tax (※ * 軽) and tax-class letters (内 外 非 込). */
-const MARKER = String.raw`[※*軽内外非込]?`;
+/** Markers printed next to a price: reduced-tax (※ * 軽) and tax-class notes (内 外 非 込 税込 税抜 内税). */
+const MARKER = String.raw`(?:税[込抜別]|[内外]税|[※*軽内外非込])?`;
 
 const AMOUNT_RE = new RegExp(String.raw`^\(?(${AMOUNT})\)?$`);
 const TRAILING_RE = new RegExp(
-  String.raw`(?:^|\s|(?<=[^\d,\s¥-])(?=-?¥))(${MARKER})\(?(${AMOUNT})\)?(${MARKER})\)?$`,
+  String.raw`(?:^|\s|(?<=[^\d,\s¥-])(?=-?¥))(${MARKER})\(?(${AMOUNT})\)?[ (]*(${MARKER})\)?$`,
 );
 const LOOSE_TRAILING_RE = new RegExp(String.raw`(-?¥?-?${NUMBER})円?-?\)?$`);
 

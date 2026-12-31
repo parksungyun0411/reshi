@@ -25,7 +25,7 @@ export interface ParsedTotals {
   /** Sum of all consumption tax printed on the receipt. */
   tax?: number;
   taxByRate?: Partial<Record<TaxRate, number>>;
-  /** true = 内税 (prices already include tax), false = 外税 (tax added on top). */
+  /** true = 内税 (prices already include tax), false = 外税 (tax added on top, even when `tax` was not read). Missing when unknown. */
   taxIncluded?: boolean;
   /** Receipt-level discount printed after the subtotal (negative). */
   discount?: number;

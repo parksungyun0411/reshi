@@ -12,7 +12,7 @@ export const KEYWORDS = {
   taxExcluded: /外税/,
   tax: /消費税|税額/,
   subtotal: /小計/,
-  total: /合計|お買上|お会計|ご請求|総計/,
+  total: /合計|税[込抜別]計|お買上|お会計|ご請求|総計/,
   paid: /お?預か?り/,
   change: /お?釣り?銭?|おつり|お返し/,
   discount: /値引|割引|クーポン/,
@@ -42,10 +42,20 @@ const PRIORITY: KeywordKind[] = [
   "postal",
 ];
 
+/** `小計(外税)`, `ラーメン(内税)`: how the price next to it is printed, not an amount of tax. */
+const PRICE_NOTE_RE = /\([内外]税[\d%]*\)/g;
+
 export function classifyLine(text: string): KeywordKind | null {
   const compact = compactText(text);
-  return PRIORITY.find((kind) => KEYWORDS[kind].test(compact)) ?? null;
+  const find = (label: string) => PRIORITY.find((kind) => KEYWORDS[kind].test(label)) ?? null;
+  const label = compact.replace(PRICE_NOTE_RE, "").replace(/円$/, "");
+  const kind = find(label);
+  // `(内税) ¥44` and `消費税(内税) ¥44` are the tax itself
+  return kind === "tax" || !/\p{L}/u.test(label) ? find(compact) : kind;
 }
+
+/** `8%対象`, `外税額`, `税抜金額`: made up of tax words only, as opposed to a product with 内税 next to its name. */
+export const TAX_LINE_RE = /^(?=.*(?:税|対象|本体))[\d%.,:¥円()※*\-うち内外消費税等額計合小対象課率標準軽減込抜別相当分及び地方適用金価格本体]+$/;
 
 export const PAYMENT_KEYWORDS: { method: PaymentMethod; pattern: RegExp }[] = [
   { method: "qr", pattern: /PayPay|ペイペイ|楽天ペイ|d払い|auPAY|メルペイ|LINEPay|QR決済|コード決済/i },

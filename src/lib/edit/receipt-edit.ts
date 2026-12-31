@@ -132,7 +132,8 @@ function editTotals({ amounts, paymentMethod }: ReceiptDraft, before: ParsedTota
  * Turn an edited form into the record fields to store. Split assignments are
  * keyed by item index, so they are moved along with their items, and the
  * shares, confidence and warnings are computed again from the corrected data.
- * An empty total is worked out from the items, unless there is a tax that may or may not be in the prices.
+ * An empty total is worked out from the items, unless there is a tax that may or may not be in the prices,
+ * or one on top of them that was not read.
  */
 export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, memberIds: string[]): EditResult {
   const before = receipt.parsed;
@@ -158,6 +159,9 @@ export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, member
   if (totals.total === undefined && items.length > 0) {
     if (totals.tax && totals.taxIncluded === undefined) {
       return { ok: false, error: "소비세가 품목 금액에 들어 있는지 알 수 없어 합계를 계산하지 못했습니다. 합계를 입력해 주세요." };
+    }
+    if (totals.tax === undefined && before.totals.tax === undefined && totals.taxIncluded === false) {
+      return { ok: false, error: "따로 붙는 소비세를 읽지 못해 합계를 계산하지 못했습니다. 합계를 입력해 주세요." };
     }
     totals.total = totalFromItems(items, totals);
   }
