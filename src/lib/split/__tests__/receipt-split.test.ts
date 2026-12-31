@@ -6,7 +6,14 @@ import matsumotoKiyoshi from "../../ocr/fixtures/matsumoto-kiyoshi.json";
 import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
 import sevenEleven from "../../ocr/fixtures/seven-eleven.json";
 import { parseReceipt } from "../../parser/receipt-parser";
-import { computeShares, countUnreadTotals, receiptShares, receiptTotal } from "../receipt-split";
+import {
+  changeSplit,
+  computeShares,
+  countUnreadTotals,
+  receiptShares,
+  receiptTotal,
+  toggleMember,
+} from "../receipt-split";
 
 const sum = (shares: Record<string, number>) => Object.values(shares).reduce((a, b) => a + b, 0);
 
@@ -101,5 +108,40 @@ describe("receiptShares", () => {
     const parsed = { ...parseReceipt(familyMart), totals: { tax: 66, taxIncluded: false } };
     const split = { mode: "equal" as const, assignments: {}, shares: { a: 382, b: 381 } };
     expect(receiptShares({ parsed, split }, ["a", "b"])).toEqual({ a: 415, b: 414 });
+  });
+});
+
+describe("changeSplit", () => {
+  const parsed = parseReceipt(familyMart);
+  const members = ["a", "b", "c"];
+
+  it("starts from an equal split and changes only what was chosen", () => {
+    const first = changeSplit({ parsed }, { paidBy: "b" }, members);
+    expect(first).toEqual({
+      mode: "equal",
+      paidBy: "b",
+      assignments: {},
+      shares: computeShares(parsed, "equal", {}, members),
+    });
+    const second = changeSplit({ parsed, split: first }, { mode: "items", assignments: { 0: ["a"] } }, members);
+    expect(second).toMatchObject({ mode: "items", paidBy: "b", assignments: { 0: ["a"] } });
+    expect(sum(second.shares)).toBe(829);
+    expect(changeSplit({ parsed, split: second }, { paidBy: undefined }, members).paidBy).toBeUndefined();
+  });
+});
+
+describe("toggleMember", () => {
+  const members = ["a", "b", "c"];
+
+  it("takes members off an item one after another, but not the last one", () => {
+    const one = toggleMember({ 1: ["c"] }, 0, "a", members);
+    expect(one).toEqual({ 0: ["b", "c"], 1: ["c"] });
+    const two = toggleMember(one, 0, "b", members);
+    expect(two).toEqual({ 0: ["c"], 1: ["c"] });
+    expect(toggleMember(two, 0, "c", members)).toEqual(two);
+  });
+
+  it("drops the entry once everybody is back", () => {
+    expect(toggleMember({ 0: ["a", "b"] }, 0, "c", members)).toEqual({});
   });
 });

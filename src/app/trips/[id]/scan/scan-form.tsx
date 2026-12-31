@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type ChangeEvent } from "react";
 import { Missing } from "@/app/missing";
 import { EditForm, focusOnMount } from "@/app/receipts/[id]/edit/edit-form";
+import { useRouterWhileHere } from "@/app/use-router-while-here";
 import { db, newId, SAVE_FAILED, type ReceiptRecord } from "@/lib/db/db";
 import { useRecords } from "@/lib/db/use-records";
 import { blankReceipt } from "@/lib/edit/receipt-edit";
@@ -100,7 +100,7 @@ interface ScanFormProps {
 }
 
 export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps) {
-  const router = useRouter();
+  const router = useRouterWhileHere();
   const trip = useRecords(async () => (await db.trips.get(tripId)) ?? null, [tripId]);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");

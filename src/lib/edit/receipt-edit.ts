@@ -196,3 +196,24 @@ export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, member
   };
   return { ok: true, changes: { parsed, translated, split } };
 }
+
+/**
+ * `applyDraft` for what is stored now, which another tab may have changed since the form was opened. The split chosen
+ * there is kept. Corrections made there are not overwritten: the rows of this draft belong to the items before them.
+ */
+export function saveDraft(
+  opened: EditableReceipt & Pick<ReceiptRecord, "editedAt">,
+  stored: (EditableReceipt & Pick<ReceiptRecord, "editedAt">) | undefined,
+  draft: ReceiptDraft,
+  memberIds: string[],
+): EditResult {
+  if (!stored) return { ok: false, error: "다른 탭에서 이 영수증을 삭제해 저장할 수 없습니다." };
+  if (stored.editedAt !== opened.editedAt) {
+    return {
+      ok: false,
+      error:
+        "다른 탭에서 이 영수증을 먼저 고쳐 저장하지 않았습니다. 이 화면을 새로고침하면 고친 내용이 나옵니다. 여기에 적은 내용은 사라지니 필요하면 먼저 옮겨 적어 두세요.",
+    };
+  }
+  return applyDraft(stored, draft, memberIds);
+}

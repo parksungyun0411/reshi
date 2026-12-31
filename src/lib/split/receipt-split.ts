@@ -1,4 +1,4 @@
-import type { ReceiptRecord } from "../db/db";
+import type { ReceiptRecord, ReceiptSplit } from "../db/db";
 import { itemSum, totalFromItems } from "../parser/total-check";
 import type { ParsedReceipt } from "../parser/types";
 import { splitByItems, splitEqual, type Shares } from "./split";
@@ -41,4 +41,30 @@ export function computeShares(
 /** Shares as last split, equal when nobody split it yet. Worked out again so they always add up to `receiptTotal`. */
 export function receiptShares({ parsed, split }: Pick<ReceiptRecord, "parsed" | "split">, memberIds: string[]): Shares {
   return computeShares(parsed, split?.mode ?? "equal", split?.assignments ?? {}, memberIds);
+}
+
+/** The split to store after one choice on the receipt screen. */
+export function changeSplit(
+  { parsed, split }: Pick<ReceiptRecord, "parsed" | "split">,
+  change: Partial<Omit<ReceiptSplit, "shares">>,
+  memberIds: string[],
+): ReceiptSplit {
+  const next = { mode: "equal" as const, assignments: {}, ...split, ...change };
+  return { ...next, shares: computeShares(parsed, next.mode, next.assignments, memberIds) };
+}
+
+/** Put a member on an item or take them off. The last one stays: every item needs at least one person. */
+export function toggleMember(
+  assignments: Record<number, string[]>,
+  itemIndex: number,
+  memberId: string,
+  memberIds: string[],
+): Record<number, string[]> {
+  const current = assignments[itemIndex] ?? memberIds;
+  const picked = current.includes(memberId) ? current.filter((id) => id !== memberId) : [...current, memberId];
+  if (picked.length === 0) return assignments;
+  const next = { ...assignments };
+  if (picked.length === memberIds.length) delete next[itemIndex];
+  else next[itemIndex] = picked;
+  return next;
 }

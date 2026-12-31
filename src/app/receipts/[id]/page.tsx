@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Missing } from "@/app/missing";
+import { useRouterWhileHere } from "@/app/use-router-while-here";
 import { db, SAVE_FAILED, type Member, type ReceiptRecord, type ReceiptSplit } from "@/lib/db/db";
 import { useRecords } from "@/lib/db/use-records";
 import { itemLabel } from "@/lib/edit/receipt-edit";
 import { formatKrw, formatPurchasedAt, formatYen, PAYMENT_LABEL } from "@/lib/format";
 import type { ParsedReceipt } from "@/lib/parser/types";
-import { computeShares, receiptTotal } from "@/lib/split/receipt-split";
+import { changeSplit, computeShares, receiptTotal, toggleMember } from "@/lib/split/receipt-split";
 import { CATEGORIES, CATEGORY_LABEL, categoryOf, type Category } from "@/lib/stats/category";
 
 function ConfidenceBadge({ confidence, edited }: { confidence: number; edited: boolean }) {
@@ -100,7 +101,8 @@ function TotalsBlock({ parsed, krwPer100Jpy }: { parsed: ParsedReceipt; krwPer10
 interface SplitEditorProps {
   receipt: ReceiptRecord;
   members: Member[];
-  onSave: (changes: { split: ReceiptSplit }) => void;
+  /** Given a function of the stored receipt: a quick second tap comes before the first one is drawn. */
+  onSave: (change: (stored: ReceiptRecord) => { split: ReceiptSplit }) => void;
 }
 
 function SplitEditor({ receipt, members, onSave }: SplitEditorProps) {
@@ -110,23 +112,15 @@ function SplitEditor({ receipt, members, onSave }: SplitEditorProps) {
   const paidBy = receipt.split?.paidBy;
   const shares = computeShares(receipt.parsed, mode, assignments, memberIds);
 
-  function save(next: Pick<ReceiptSplit, "mode" | "assignments" | "paidBy">) {
-    const split: ReceiptSplit = {
-      ...next,
-      shares: computeShares(receipt.parsed, next.mode, next.assignments, memberIds),
-    };
-    onSave({ split });
+  function save(change: Partial<ReceiptSplit>) {
+    onSave((stored) => ({ split: changeSplit(stored, change, memberIds) }));
   }
 
   function toggle(itemIndex: number, memberId: string) {
-    const current = assignments[itemIndex] ?? memberIds;
-    const picked = current.includes(memberId) ? current.filter((id) => id !== memberId) : [...current, memberId];
-    // every item needs at least one person
-    if (picked.length === 0) return;
-    const next = { ...assignments };
-    if (picked.length === memberIds.length) delete next[itemIndex];
-    else next[itemIndex] = picked;
-    save({ mode, assignments: next, paidBy });
+    onSave((stored) => {
+      const next = toggleMember(stored.split?.assignments ?? {}, itemIndex, memberId, memberIds);
+      return { split: changeSplit(stored, { assignments: next }, memberIds) };
+    });
   }
 
   return (
@@ -137,7 +131,7 @@ function SplitEditor({ receipt, members, onSave }: SplitEditorProps) {
         <span className="mb-1 block text-slate-600">결제한 사람</span>
         <select
           value={paidBy ?? ""}
-          onChange={(e) => save({ mode, assignments, paidBy: e.target.value || undefined })}
+          onChange={(e) => save({ paidBy: e.target.value || undefined })}
           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
         >
           <option value="">선택 안 함</option>
@@ -154,7 +148,7 @@ function SplitEditor({ receipt, members, onSave }: SplitEditorProps) {
         <input
           type="checkbox"
           checked={mode === "equal"}
-          onChange={(e) => save({ mode: e.target.checked ? "equal" : "items", assignments, paidBy })}
+          onChange={(e) => save({ mode: e.target.checked ? "equal" : "items" })}
           className="h-5 w-5 accent-teal-700"
         />
       </label>
@@ -212,9 +206,10 @@ function SplitEditor({ receipt, members, onSave }: SplitEditorProps) {
 
 export default function ReceiptPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
+  const router = useRouterWhileHere();
   const [showOriginal, setShowOriginal] = useState(false);
   const [error, setError] = useState("");
+  const [removing, setRemoving] = useState(false);
 
   const data = useRecords(async () => {
     const receipt = await db.receipts.get(id);
@@ -222,7 +217,7 @@ export default function ReceiptPage() {
     return { receipt, trip: (await db.trips.get(receipt.tripId)) ?? null };
   }, [id]);
 
-  if (data === undefined) {
+  if (data === undefined || (data === null && removing)) {
     return <p className="text-sm text-slate-500">불러오는 중...</p>;
   }
   if (data === null) {
@@ -235,18 +230,24 @@ export default function ReceiptPage() {
   const label = (text: string) => (showOriginal ? text : (translated[text] ?? text));
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(store.address ?? store.name)}`;
 
-  async function save(changes: Partial<Pick<ReceiptRecord, "category" | "split">>) {
+  async function save(change: (stored: ReceiptRecord) => Partial<Pick<ReceiptRecord, "category" | "split">>) {
     setError("");
-    await db.receipts.update(receipt.id, changes).catch(() => setError(SAVE_FAILED));
+    await db.receipts
+      .update(receipt.id, (stored) => {
+        Object.assign(stored, change(stored));
+      })
+      .catch(() => setError(SAVE_FAILED));
   }
 
   async function remove() {
     if (!window.confirm("이 영수증을 삭제할까요?")) return;
     setError("");
+    setRemoving(true);
     try {
       await db.receipts.delete(receipt.id);
       router.replace(`/trips/${receipt.tripId}`);
     } catch {
+      setRemoving(false);
       setError("삭제하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
     }
   }
@@ -303,7 +304,10 @@ export default function ReceiptPage() {
           <select
             aria-label="카테고리"
             value={categoryOf(receipt)}
-            onChange={(e) => void save({ category: e.target.value as Category })}
+            onChange={(e) => {
+              const category = e.target.value as Category;
+              void save(() => ({ category }));
+            }}
             className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
           >
             {CATEGORIES.map((category) => (
@@ -397,7 +401,7 @@ export default function ReceiptPage() {
       <TotalsBlock parsed={parsed} krwPer100Jpy={trip?.krwPer100Jpy} />
 
       {trip && trip.members.length > 0 ? (
-        <SplitEditor receipt={receipt} members={trip.members} onSave={(changes) => void save(changes)} />
+        <SplitEditor receipt={receipt} members={trip.members} onSave={(change) => void save(change)} />
       ) : (
         <p className="text-sm text-slate-500">이 영수증이 속한 여행을 찾을 수 없어 나눠 내기를 할 수 없습니다.</p>
       )}

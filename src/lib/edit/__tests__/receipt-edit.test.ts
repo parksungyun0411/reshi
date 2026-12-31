@@ -3,8 +3,16 @@ import familyMart from "../../ocr/fixtures/family-mart.json";
 import matsumotoKiyoshi from "../../ocr/fixtures/matsumoto-kiyoshi.json";
 import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
 import { parseReceipt } from "../../parser/receipt-parser";
-import { computeShares } from "../../split/receipt-split";
-import { applyDraft, blankReceipt, draftItemsTotal, itemLabel, parseYenInput, toDraft } from "../receipt-edit";
+import { changeSplit, computeShares } from "../../split/receipt-split";
+import {
+  applyDraft,
+  blankReceipt,
+  draftItemsTotal,
+  itemLabel,
+  parseYenInput,
+  saveDraft,
+  toDraft,
+} from "../receipt-edit";
 
 const members = ["a", "b"];
 
@@ -268,5 +276,42 @@ describe("applyDraft", () => {
     const receipt = familyMartReceipt();
     receipt.parsed.purchasedAt = "2024-02-31T14:32:00+09:00";
     expect(toDraft(receipt).date).toBe("");
+  });
+});
+
+describe("saveDraft: the receipt may have changed in another tab", () => {
+  it("saves like applyDraft while nobody else touched it", () => {
+    const opened = familyMartReceipt();
+    const draft = toDraft(opened);
+    draft.items.splice(0, 1);
+    draft.amounts.total = "500";
+    expect(saveDraft(opened, structuredClone(opened), draft, members)).toEqual(applyDraft(opened, draft, members));
+  });
+
+  it("keeps the split chosen there meanwhile, moved along with the items", () => {
+    const opened = familyMartReceipt();
+    const draft = toDraft(opened);
+    draft.items.splice(0, 1);
+    draft.amounts.total = "500";
+    const split = changeSplit(opened, { mode: "items", paidBy: "b", assignments: { 1: ["a"] } }, members);
+    const changes = changesOf(saveDraft(opened, { ...opened, split }, draft, members));
+    expect(changes.split).toMatchObject({ mode: "items", paidBy: "b", assignments: { 0: ["a"] } });
+    expect(changes.split?.shares).toEqual(computeShares(changes.parsed, "items", { 0: ["a"] }, members));
+  });
+
+  it.each([
+    ["first corrected there", undefined, 1],
+    ["corrected there again", 1, 2],
+  ])("does not overwrite a receipt that was %s", (_, openedAt, editedAt) => {
+    const opened = { ...familyMartReceipt(), editedAt: openedAt };
+    const stored = { ...opened, parsed: { ...opened.parsed, items: opened.parsed.items.slice(1) }, editedAt };
+    const result = saveDraft(opened, stored, toDraft(opened), members);
+    expect(result).toEqual({ ok: false, error: expect.stringContaining("먼저 고쳐") });
+  });
+
+  it("says so when it was deleted there", () => {
+    const opened = familyMartReceipt();
+    const result = saveDraft(opened, undefined, toDraft(opened), members);
+    expect(result).toEqual({ ok: false, error: expect.stringContaining("삭제") });
   });
 });

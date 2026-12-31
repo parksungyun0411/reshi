@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
+import { useRouterWhileHere } from "@/app/use-router-while-here";
 import { db, SAVE_FAILED, type ReceiptRecord } from "@/lib/db/db";
 import {
   AMOUNT_FIELDS,
-  applyDraft,
   draftItemsTotal,
+  saveDraft,
   toDraft,
   type AmountField,
   type ItemDraft,
@@ -39,9 +39,10 @@ interface EditFormProps {
 }
 
 export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
-  const router = useRouter();
+  const router = useRouterWhileHere();
   const [draft, setDraft] = useState(() => toDraft(receipt));
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
 
   function change(next: Partial<ReceiptDraft>) {
@@ -54,19 +55,24 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    const result = applyDraft(receipt, draft, memberIds);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    const changes = { ...result.changes, editedAt: Date.now() };
+    if (saving) return;
+    setSaving(true);
     try {
-      if (onDiscard) await db.receipts.put({ ...receipt, ...changes });
-      else await db.receipts.update(receipt.id, changes);
-      router.replace(`/receipts/${receipt.id}`);
+      const result = await db.transaction("rw", db.receipts, async () => {
+        const stored = onDiscard ? receipt : await db.receipts.get(receipt.id);
+        const result = saveDraft(receipt, stored, draft, memberIds);
+        if (stored && result.ok) await db.receipts.put({ ...stored, ...result.changes, editedAt: Date.now() });
+        return result;
+      });
+      if (result.ok) {
+        router.replace(`/receipts/${receipt.id}`);
+        return;
+      }
+      setError(result.error);
     } catch {
       setError(SAVE_FAILED);
     }
+    setSaving(false);
   }
 
   const storeOriginal = receipt.parsed.store.name;
