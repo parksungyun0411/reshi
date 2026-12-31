@@ -1,10 +1,10 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Missing } from "@/app/missing";
 import { db, type ReceiptRecord, type Trip } from "@/lib/db/db";
+import { useRecords } from "@/lib/db/use-records";
 import { itemsCsv, receiptsCsv } from "@/lib/export/csv";
 import { formatKrw, formatPurchasedAt, formatYen } from "@/lib/format";
 import { countUnreadTotals, receiptShares, receiptTotal } from "@/lib/split/receipt-split";
@@ -56,8 +56,8 @@ function download(fileName: string, csv: string) {
 
 export default function TripPage() {
   const { id } = useParams<{ id: string }>();
-  const trip = useLiveQuery(async () => (await db.trips.get(id)) ?? null, [id]);
-  const receipts = useLiveQuery(() => db.receipts.where("tripId").equals(id).reverse().sortBy("createdAt"), [id]);
+  const trip = useRecords(async () => (await db.trips.get(id)) ?? null, [id]);
+  const receipts = useRecords(() => db.receipts.where("tripId").equals(id).reverse().sortBy("createdAt"), [id]);
 
   if (trip === undefined || receipts === undefined) {
     return <p className="text-sm text-slate-500">불러오는 중...</p>;

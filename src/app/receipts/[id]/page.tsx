@@ -1,11 +1,11 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Missing } from "@/app/missing";
 import { db, SAVE_FAILED, type Member, type ReceiptRecord, type ReceiptSplit } from "@/lib/db/db";
+import { useRecords } from "@/lib/db/use-records";
 import { itemLabel } from "@/lib/edit/receipt-edit";
 import { formatKrw, formatPurchasedAt, formatYen, PAYMENT_LABEL } from "@/lib/format";
 import type { ParsedReceipt } from "@/lib/parser/types";
@@ -216,7 +216,7 @@ export default function ReceiptPage() {
   const [showOriginal, setShowOriginal] = useState(false);
   const [error, setError] = useState("");
 
-  const data = useLiveQuery(async () => {
+  const data = useRecords(async () => {
     const receipt = await db.receipts.get(id);
     if (!receipt) return null;
     return { receipt, trip: (await db.trips.get(receipt.tripId)) ?? null };

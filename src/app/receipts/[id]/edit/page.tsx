@@ -1,14 +1,14 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
 import { useParams } from "next/navigation";
 import { Missing } from "@/app/missing";
 import { db } from "@/lib/db/db";
+import { useRecords } from "@/lib/db/use-records";
 import { EditForm } from "./edit-form";
 
 export default function EditReceiptPage() {
   const { id } = useParams<{ id: string }>();
-  const data = useLiveQuery(async () => {
+  const data = useRecords(async () => {
     const receipt = await db.receipts.get(id);
     if (!receipt) return null;
     const trip = await db.trips.get(receipt.tripId);

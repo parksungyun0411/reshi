@@ -1,15 +1,15 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { tripDatesError } from "@/lib/calendar-date";
 import { db, newId, SAVE_FAILED, type Member } from "@/lib/db/db";
+import { useRecords } from "@/lib/db/use-records";
 
 export default function HomePage() {
   const router = useRouter();
-  const trips = useLiveQuery(() => db.trips.orderBy("createdAt").reverse().toArray(), []);
+  const trips = useRecords(() => db.trips.orderBy("createdAt").reverse().toArray(), []);
 
   const [name, setName] = useState("");
   const [startDate, setStartDate] = useState("");

@@ -1,18 +1,35 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ChangeEvent } from "react";
 import { Missing } from "@/app/missing";
 import { EditForm, focusOnMount } from "@/app/receipts/[id]/edit/edit-form";
 import { db, newId, SAVE_FAILED, type ReceiptRecord } from "@/lib/db/db";
+import { useRecords } from "@/lib/db/use-records";
 import { blankReceipt } from "@/lib/edit/receipt-edit";
 import type { ParsedReceipt } from "@/lib/parser/types";
 
 const MAX_EDGE = 1600;
 const JPEG_QUALITY = 0.85;
 const ACCESS_CODE_KEY = "reshi:access-code";
+
+/** The saved code, or null when the browser refuses `localStorage`: the scan works without it. */
+function savedAccessCode(): string | null {
+  try {
+    return localStorage.getItem(ACCESS_CODE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveAccessCode(code: string) {
+  try {
+    localStorage.setItem(ACCESS_CODE_KEY, code);
+  } catch {
+    // it has to be typed again next time
+  }
+}
 
 type Status = "idle" | "resizing" | "analyzing" | "saving";
 
@@ -84,7 +101,7 @@ interface ScanFormProps {
 
 export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps) {
   const router = useRouter();
-  const trip = useLiveQuery(async () => (await db.trips.get(tripId)) ?? null, [tripId]);
+  const trip = useRecords(async () => (await db.trips.get(tripId)) ?? null, [tripId]);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
   const [fixture, setFixture] = useState(defaultFixture);
@@ -108,7 +125,7 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
       body.append("image", blob, "receipt.jpg");
       const headers = new Headers();
       if (mockFixtures) headers.set("x-mock-fixture", fixture);
-      const accessCode = code || localStorage.getItem(ACCESS_CODE_KEY);
+      const accessCode = code || savedAccessCode();
       if (accessCode) headers.set("x-access-code", encodeURIComponent(accessCode));
       const response = await fetch("/api/receipts/analyze", {
         method: "POST",
@@ -130,7 +147,7 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
         throw new Error(json?.error ?? `영수증 분석에 실패했습니다. (${response.status})`);
       }
 
-      if (code) localStorage.setItem(ACCESS_CODE_KEY, code);
+      if (code) saveAccessCode(code);
 
       setStatus("saving");
       const id = newId();
