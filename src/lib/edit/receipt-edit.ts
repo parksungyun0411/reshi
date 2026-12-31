@@ -170,6 +170,9 @@ export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, member
     if (reason) return { ok: false, error: `${reason} 합계를 채울 수 없습니다. 합계를 입력해 주세요.` };
     totals.total = totalFromItems(items, totals);
   }
+  if (before.rawLines.length === 0 && totals.total === undefined) {
+    return { ok: false, error: "합계를 입력하거나 품목을 하나 이상 추가해 주세요." };
+  }
 
   const translated = { ...receipt.translated };
   const storeName = draft.storeName.trim();

@@ -148,6 +148,14 @@ describe("applyDraft", () => {
     expect(translated).toEqual({});
   });
 
+  it("asks for an item or a total when a receipt typed in by hand has neither", () => {
+    const receipt = { parsed: blankReceipt(), translated: {} };
+    const draft = toDraft(receipt);
+    expect(applyDraft(receipt, draft, members)).toEqual({ ok: false, error: expect.stringContaining("합계") });
+    draft.amounts.total = "500";
+    expect(changesOf(applyDraft(receipt, draft, members)).parsed.totals.total).toBe(500);
+  });
+
   it("fills an empty total with the item sum minus the receipt-level discount", () => {
     const receipt = { parsed: blankReceipt(), translated: {} };
     const draft = toDraft(receipt);

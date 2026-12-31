@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDraft, toDraft } from "../../edit/receipt-edit";
+import { applyDraft, blankReceipt, toDraft } from "../../edit/receipt-edit";
 import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
 import { computeShares } from "../../split/receipt-split";
 import { parseReceipt } from "../receipt-parser";
@@ -184,5 +184,34 @@ describe("README: notations that are not read", () => {
     const receipt = read("卵 10個 ¥250", "合計 ¥250");
     expect(receipt.items).toMatchObject([{ name: "卵", price: 250, quantity: 10 }]);
     expect(receipt.warnings).toEqual([]);
+  });
+
+  it("warns about 現金 above お預り although the payment adds up", () => {
+    const receipt = read("お茶 ¥1000", "合計 ¥1000", "現金 ¥1000", "お預り ¥2000", "お釣り ¥1000");
+    expect(receipt).toMatchObject({ totals: { total: 1000, paid: 1000 }, warnings: [PAID] });
+  });
+
+  it("takes a quantity without a unit for a part of the name", () => {
+    const receipt = read("生ビール 2 1,200", "合計 ¥1200");
+    expect(receipt.items).toEqual([{ name: "生ビール 2", price: 1200 }]);
+    expect(receipt.warnings).toEqual([]);
+  });
+
+  it.each([
+    ["198 × 2", undefined],
+    ["@198 × 2", 198],
+    ["2点 ×198", 198],
+  ])("reads the quantity from a line of its own, %s", (line, unitPrice) => {
+    const [item] = read("お茶", `${line} ¥396`, "合計 ¥396").items;
+    expect([item.name, item.price, item.quantity, item.unitPrice]).toEqual(["お茶", 396, 2, unitPrice]);
+  });
+
+  it("says that no items were read when only the total was typed in by hand", () => {
+    const receipt = { parsed: blankReceipt(), translated: {} };
+    const draft = toDraft(receipt);
+    Object.assign(draft, { storeName: "ローソン", date: "2024-06-12" });
+    draft.amounts.total = "500";
+    const result = applyDraft(receipt, draft, []);
+    expect(result.ok && result.changes.parsed.warnings).toEqual(["품목을 한 줄도 읽지 못했습니다."]);
   });
 });
