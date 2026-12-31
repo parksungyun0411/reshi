@@ -21,6 +21,7 @@ import {
   type KeywordKind,
 } from "./keywords";
 import { compactText, normalizeText } from "./normalize";
+import { checkTotal, isApartByTax, itemSum } from "./total-check";
 import type { ParsedItem, ParsedReceipt, ParsedStore, ParsedTotals, TaxRate } from "./types";
 
 // Registers pad single digits with a space (`2024年 5月 3日`), and OCR adds more around the separators.
@@ -450,8 +451,6 @@ function parseTotals(lines: string[], items: ParsedItem[]): TotalsResult {
   const afterTax = sumOf(sums.subtotal.afterTax);
   const totalBeforeTax = sumOf(sums.total.beforeTax) ?? (tax && total === firstTotal + tax ? firstTotal : undefined);
 
-  const isApartByTax = (low: number | undefined, high: number | undefined) =>
-    low !== undefined && high !== undefined && high >= low * 1.08 - 1 && high <= low * 1.1 + 1;
   /** Whether the tax is added to the prices that make up `sum`. Undefined when no other amount tells. */
   const isTaxAddedTo = (sum: number | undefined): boolean | undefined => {
     if (sum === undefined) return undefined;
@@ -481,19 +480,6 @@ function parseTotals(lines: string[], items: ParsedItem[]): TotalsResult {
   return { totals, hasReducedLegend };
 }
 
-const itemSum = (items: ParsedItem[]) => items.reduce((sum, item) => sum + item.price, 0);
-
-/** Whether the tax is 8 to 10% of the prices, give or take a yen for every item it was rounded on. */
-export function isTaxInRange({ items, totals: { tax = 0, taxIncluded, discount = 0 } }: Pick<ParsedReceipt, "items" | "totals">) {
-  const charged = itemSum(items) + discount;
-  const slack = Math.max(2, items.length);
-  const low = taxIncluded === false ? charged * 0.08 : (charged * 8) / 108;
-  const high = taxIncluded ? (charged * 10) / 110 : charged * 0.1;
-  return tax >= low - slack && tax <= high + slack;
-}
-
-const near = (a: number, b: number | undefined) => b !== undefined && Math.abs(a - b) <= 1;
-
 /** Cross-check the amounts and the header. Also run again after the user corrects a receipt. */
 export function scoreReceipt(
   store: ParsedStore,
@@ -501,52 +487,16 @@ export function scoreReceipt(
   items: ParsedItem[],
   totals: ParsedTotals,
 ) {
-  const warnings: string[] = [];
+  const { warnings, itemsAddUp, agrees } = checkTotal({ items, totals });
   let confidence = 0;
 
-  const { subtotal, tax, taxByRate, taxIncluded, total, discount = 0 } = totals;
-  /** Whether `sum` leads to the printed total: as it is, with the tax on top, or with the tax of one rate on top. */
-  const reachesTotal = (sum: number) => {
-    if (total === undefined) return false;
-    if (tax === undefined) return total >= sum + discount - 1 && total <= (sum + discount) * 1.1 + 1;
-    const added = taxIncluded === false ? [tax] : [0, tax, ...(taxIncluded ? [] : Object.values(taxByRate ?? {}))];
-    return added.some((amount) => near(sum + discount + amount, total));
-  };
+  // apart by as much as a tax that was not read is neither a pass nor a failure
+  if (items.length > 0) confidence += itemsAddUp ? 0.4 : itemsAddUp === undefined ? 0.2 : 0;
 
-  const sum = itemSum(items);
-  const itemsAddUp =
-    near(sum, subtotal) ||
-    near(sum + discount, subtotal) ||
-    near(sum + discount, total) ||
-    (tax !== undefined && reachesTotal(sum));
-  if (items.length === 0) {
-    warnings.push("품목을 한 줄도 읽지 못했습니다.");
-  } else if (itemsAddUp) {
-    confidence += 0.4;
-  } else if (subtotal === undefined && tax === undefined && taxIncluded === false && reachesTotal(sum)) {
-    // apart by as much as a tax that was not read: neither a pass nor a failure
-    confidence += 0.2;
-  } else {
-    const target = subtotal ?? total;
-    warnings.push(
-      target === undefined
-        ? "소계/합계를 찾지 못해 품목 합계를 검증하지 못했습니다."
-        : `품목 합계(${sum + discount}엔)가 영수증의 소계/합계(${target}엔)와 맞지 않습니다.`,
-    );
-  }
-
-  if (total === undefined) {
-    warnings.push("합계 금액을 찾지 못했습니다.");
-  } else {
+  if (totals.total !== undefined) {
     confidence += 0.1;
-    // Without a 小計 the items stand in for it, unless they were already warned about.
-    const agrees = subtotal === undefined ? !itemsAddUp || tax === undefined || reachesTotal(sum) : reachesTotal(subtotal);
-    if (!agrees) warnings.push("소계와 소비세를 더한 값이 합계와 다릅니다.");
-    else if (tax && taxIncluded !== false && itemsAddUp && !isTaxInRange({ items, totals })) {
-      warnings.push(`소비세(${tax}엔)가 품목 금액의 8~10%와 맞지 않습니다.`);
-    }
     if (totals.paid !== undefined) {
-      if (totals.paid - (totals.change ?? 0) === total) confidence += 0.2;
+      if (totals.paid - (totals.change ?? 0) === totals.total) confidence += 0.2;
       else warnings.push("받은 금액에서 거스름돈을 뺀 값이 합계와 다릅니다.");
     } else if (!agrees) {
       // already warned about: the total gets no credit without a payment that backs it

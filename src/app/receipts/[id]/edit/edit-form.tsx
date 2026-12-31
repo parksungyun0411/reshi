@@ -14,6 +14,7 @@ import {
   type ReceiptDraft,
 } from "@/lib/edit/receipt-edit";
 import { formatYen, PAYMENT_LABEL } from "@/lib/format";
+import { EMPTY_TOTAL_HELP } from "@/lib/parser/total-check";
 import type { PaymentMethod } from "@/lib/parser/types";
 
 const AMOUNT_LABEL: Record<AmountField, string> = {
@@ -236,9 +237,7 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
           </select>
         </label>
         <p className="text-xs text-slate-500">
-          나눠 내기와 여행 총 지출은 합계를 기준으로 계산합니다. 합계를 비워 두면 품목 합계에서 전체 할인을 뺀 값으로
-          채우고, 세금 별도(外税)로 읽은 영수증이면 소비세를 더합니다. 읽은 금액끼리 맞지 않거나 소비세가 따로 붙는지 알 수
-          없으면 합계를 직접 입력해야 합니다.
+          나눠 내기와 여행 총 지출은 합계를 기준으로 계산합니다. {EMPTY_TOTAL_HELP}
         </p>
       </section>
 

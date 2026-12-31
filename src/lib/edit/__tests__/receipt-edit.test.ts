@@ -188,8 +188,8 @@ describe("applyDraft", () => {
     ["half of the tax was read, and the total disagrees", ["小計(税抜) ¥500", "外税 ¥24", "合計 ¥544"], "ask"],
     ["an item is missing", ["小計(税込) ¥844", "(内消費税等 ¥40)"], "ask"],
     ["the total is the item sum", ["小計 ¥500", "合計 ¥500"], 500],
-    ["the total was misread, but not the tax inside", ["小計(税込) ¥500", "(内消費税等 ¥40)", "合計 ¥800"], 500],
-    ["the total was misread, but not the tax on top", ["小計 ¥500", "外税 ¥44", "合計 ¥844"], 544],
+    ["the total was misread, but not the tax inside", ["小計(税込) ¥500", "(内消費税等 ¥40)", "合計 ¥800"], "ask"],
+    ["the total was misread, but not the tax on top", ["小計 ¥500", "外税 ¥44", "合計 ¥844"], "ask"],
   ])("fills the emptied total of a scan only when it can tell: %s", (_, lines, filled) => {
     const texts = ["ローソン", "2024/06/12", "おにぎり ¥300", "ボールペン ¥200", ...lines];
     const bbox = { x0: 0, y0: 0, x1: 1, y1: 1 };
@@ -202,7 +202,7 @@ describe("applyDraft", () => {
     else expect(changesOf(result).parsed.totals.total).toBe(filled);
   });
 
-  it("fills the emptied total without a check when the tax on top is deleted too", () => {
+  it("fills the emptied total when deleting the tax on top leads to the one that was read", () => {
     const lines = ["ローソン", "2024/06/12", "お茶 ¥1000", "小計 ¥1000", "外税 ¥100", "免税 -100", "合計 ¥1000"];
     const receipt = {
       parsed: parseReceipt({ fullText: lines.join("\n"), lines: lines.map((text) => ({ text, bbox: { x0: 0, y0: 0, x1: 1, y1: 1 }, words: [] })) }),
@@ -211,6 +211,17 @@ describe("applyDraft", () => {
     const draft = toDraft(receipt);
     Object.assign(draft.amounts, { total: "", tax: "" });
     expect(changesOf(applyDraft(receipt, draft, members)).parsed.totals.total).toBe(1000);
+    draft.items[0].price = "900";
+    expect(applyDraft(receipt, draft, members)).toMatchObject({ ok: false, error: expect.stringContaining("소비세가 비어 있어") });
+  });
+
+  it("works out the total of a corrected receipt whose amounts fitted together", () => {
+    const receipt = familyMartReceipt();
+    const draft = toDraft(receipt);
+    draft.amounts.total = "";
+    draft.items[0].price = "100";
+    const { totals, items } = changesOf(applyDraft(receipt, draft, members)).parsed;
+    expect(totals.total).toBe(items.reduce((sum, item) => sum + item.price, 0) + (totals.tax ?? 0));
   });
 
   it("leaves an empty total empty when there are no items", () => {

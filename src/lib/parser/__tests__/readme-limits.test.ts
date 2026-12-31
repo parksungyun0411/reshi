@@ -112,11 +112,12 @@ describe("README: notations that are not read", () => {
   });
 
   it.each<[string, string[], number, string[], number | string]>([
-    ["免税 with 外税", ["お茶 ¥1000", "小計 ¥1000", "外税 ¥100", "免税 -100", "合計 ¥1000"], 1000, [SUMS], 1100],
+    ["免税 with 外税", ["お茶 ¥1000", "小計 ¥1000", "外税 ¥100", "免税 -100", "合計 ¥1000"], 1000, [SUMS], "ask"],
     ["切手, most of it", ["切手 ¥840", "お茶 ¥108", "合計 ¥948", "(内消費税等 ¥8)"], 948, [taxRange(8)], 948],
     ["切手, a little of it", ["切手 ¥84", "お茶 ¥1100", "合計 ¥1184", "(内消費税等 ¥100)"], 1184, [], 1184],
     ["外税 and 内税 items", ["お茶 ¥300", "ペン ¥220", "小計 ¥520", "外税 8% ¥24", "内税 10% ¥20", "合計 ¥544"], 544, [], "ask"],
     ["外税 and 内税 items, no 小計", ["お茶 ¥300", "ペン ¥220", "外税 8% ¥24", "内税 10% ¥20", "合計 ¥544"], 544, [], "ask"],
+    ["ポイント値引 after 合計", ["お茶 ¥1000", "合計 ¥1000", "ポイント値引 -100", "クレジット ¥900"], 1000, [items(900, 1000)], "ask"],
     ["a dash that ends the amount", ["お茶 ¥300-", "弁当 ¥700-", "合計 ¥1,000-"], -1000, [], -1000],
     ["a coupon for the next visit", ["お茶 ¥1000", "合計 ¥1000", "次回使えるクーポン ¥100"], 1000, [items(900, 1000)], "ask"],
   ])("%s", (_, lines, total, warnings, fill) => {
@@ -125,7 +126,7 @@ describe("README: notations that are not read", () => {
     expect(filled(receipt)).toBe(fill);
   });
 
-  it.each(["担当者セット", "店員さん人形", "お客様感謝セット", "対象年齢3歳パズル", "知育玩具(対象3歳)", "数量限定弁当", "個数限定弁当", "荷物預り"])(
+  it.each(["担当者セット", "店員さん人形", "お客様感謝セット", "対象年齢3歳パズル", "知育玩具(対象3歳)", "数量限定弁当", "個数限定弁当", "荷物預り", "小計シール", "お会計ノート", "点数シール", "お釣り銭ケース"])(
     "%s is left out of the items",
     (name) => {
       const receipt = read(`${name} ¥500`, "お茶 ¥100", "合計 ¥600");
@@ -159,6 +160,24 @@ describe("README: notations that are not read", () => {
     const receipt = read(...lines);
     expect(receipt.items).toHaveLength(lines.length);
     expect(receipt.warnings).toEqual(NO_TOTAL);
+  });
+
+  it.each<[string, string, number | undefined]>([
+    ["お茶 2点", "お茶", 2],
+    ["お茶 ×2", "お茶", 2],
+    ["お茶 2点 ×198", "お茶 2点 ×198", undefined],
+    ["お茶 2 × ¥198", "お茶 2 × ¥198", undefined],
+    ["お茶 @198 × 2", "お茶 @198", 2],
+    ["お茶 198 × 2", "お茶 198", 2],
+  ])("reads the quantity on the line of the name, %s", (line, name, quantity) => {
+    const receipt = read(`${line} ¥396`, "合計 ¥396");
+    expect(receipt.items.map((item) => [item.name, item.price, item.quantity])).toEqual([[name, 396, quantity]]);
+    expect(receipt.warnings).toEqual([]);
+  });
+
+  it("does not read an item whose price is followed by the one with the tax", () => {
+    const receipt = read("コーヒー 400円(税込440円)", "合計 ¥440");
+    expect(receipt).toMatchObject({ items: [], totals: { total: 440 }, warnings: ["품목을 한 줄도 읽지 못했습니다."] });
   });
 
   it("takes a pack of 10 for 10 of them", () => {

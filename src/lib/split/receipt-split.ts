@@ -1,11 +1,7 @@
 import type { ReceiptRecord } from "../db/db";
-import type { ParsedItem, ParsedReceipt, ParsedTotals } from "../parser/types";
+import { itemSum, totalFromItems } from "../parser/total-check";
+import type { ParsedReceipt } from "../parser/types";
 import { splitByItems, splitEqual, type Shares } from "./split";
-
-/** Item sum with the receipt-level discount and, when the prices exclude it (外税), the tax. */
-export function totalFromItems(items: ParsedItem[], { discount = 0, tax = 0, taxIncluded }: ParsedTotals): number {
-  return items.reduce((sum, item) => sum + item.price, 0) + discount + (taxIncluded === false ? tax : 0);
-}
 
 /** What was actually charged: the printed total, or one worked out from the items when none was read. */
 export function receiptTotal({ items, totals }: ParsedReceipt): number {
@@ -39,8 +35,7 @@ export function computeShares(
     if (source) effective[index] = source;
   });
 
-  const itemsTotal = parsed.items.reduce((sum, item) => sum + item.price, 0);
-  return splitByItems(parsed.items, effective, total - itemsTotal, memberIds);
+  return splitByItems(parsed.items, effective, total - itemSum(parsed.items), memberIds);
 }
 
 /** Shares as last split, equal when nobody split it yet. Worked out again so they always add up to `receiptTotal`. */

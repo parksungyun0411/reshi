@@ -1,9 +1,10 @@
 import { isCalendarDate } from "../calendar-date";
 import type { ReceiptRecord } from "../db/db";
 import { normalizeText } from "../parser/normalize";
-import { isTaxInRange, scoreReceipt } from "../parser/receipt-parser";
+import { scoreReceipt } from "../parser/receipt-parser";
+import { checkTotal, totalFromItems } from "../parser/total-check";
 import type { ParsedItem, ParsedReceipt, ParsedTotals, PaymentMethod } from "../parser/types";
-import { computeShares, totalFromItems } from "../split/receipt-split";
+import { computeShares } from "../split/receipt-split";
 
 export type AmountField = "subtotal" | "discount" | "tax" | "total" | "paid" | "change";
 export const AMOUNT_FIELDS: AmountField[] = ["subtotal", "discount", "tax", "total", "paid", "change"];
@@ -128,19 +129,13 @@ function editTotals({ amounts, paymentMethod }: ReceiptDraft, before: ParsedTota
   return totals;
 }
 
-/** Why the corrected items do not tell what was charged, or null when they do. */
-function whyTotalIsUnknown(before: ParsedReceipt, edited: Pick<ParsedReceipt, "items" | "totals">): string | null {
-  const { tax, taxIncluded, subtotal, discount = 0 } = edited.totals;
-  if (tax && taxIncluded === undefined) return "소비세가 품목 금액에 들어 있는지 알 수 없어";
-  const isScan = before.rawLines.length > 0;
-  if (!isScan || totalFromItems(before.items, before.totals) === before.totals.total) return null;
-  // The amounts that were read never led to the printed total, so the items need another amount that agrees.
-  if (taxIncluded === undefined) return "소비세가 따로 붙는지 영수증에서 확인하지 못해";
-  if (tax === undefined && !taxIncluded) return before.totals.tax === undefined ? "따로 붙는 소비세를 읽지 못해" : null;
-  const sum = edited.items.reduce((acc, item) => acc + item.price, 0);
-  if (subtotal !== undefined && sum !== subtotal && sum + discount !== subtotal) return "품목 합계가 소계와 맞지 않아";
-  if (tax) return isTaxInRange(edited) ? null : "소비세가 품목 금액의 8~10%와 맞지 않아";
-  return subtotal === undefined ? "품목 합계를 견주어 볼 금액이 없어" : null;
+/** Why an emptied total cannot be worked out from the corrected items, or null when it can. */
+function whyTotalIsUnknown(before: ParsedReceipt, items: ParsedItem[], totals: ParsedTotals): string | null {
+  // The items may lead to the printed total only now, or have done so until they were corrected.
+  const { unconfirmed } = checkTotal({ items, totals: { ...totals, total: before.totals.total } });
+  if (unconfirmed === null || (totals.tax && totals.taxIncluded === undefined)) return unconfirmed;
+  const isTypedIn = before.rawLines.length === 0;
+  return isTypedIn || checkTotal(before).unconfirmed === null ? null : unconfirmed;
 }
 
 /**
@@ -171,10 +166,9 @@ export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, member
   const totals = editTotals(draft, before.totals);
   if (typeof totals === "string") return { ok: false, error: totals };
   if (totals.total === undefined && items.length > 0) {
-    const total = totalFromItems(items, totals);
-    const reason = total === before.totals.total ? null : whyTotalIsUnknown(before, { items, totals });
-    if (reason) return { ok: false, error: `${reason} 합계를 계산하지 못했습니다. 합계를 입력해 주세요.` };
-    totals.total = total;
+    const reason = whyTotalIsUnknown(before, items, totals);
+    if (reason) return { ok: false, error: `${reason} 합계를 채울 수 없습니다. 합계를 입력해 주세요.` };
+    totals.total = totalFromItems(items, totals);
   }
 
   const translated = { ...receipt.translated };

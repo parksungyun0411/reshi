@@ -77,12 +77,12 @@ const PRICES_WITHOUT_TAX: Row[] = [
   ["no 小計: 内消費税 on the 合計 line", EXCLUDED, ["合計 ¥544 (内消費税等 ¥44)"], { ...unknown, taxIncluded: false }, 544],
   ["no 小計: 税抜合計 reference", EXCLUDED, ["合計 ¥544", ...REFERENCE], onTop, 544],
   // no 合計
-  ["no 合計: 外税", EXCLUDED, ["小計 ¥500", ...SOTO], { ...onTop, total: undefined }, 544, [NO_TOTAL]],
-  ["no 合計: 小計(税抜)", EXCLUDED, ["小計(税抜) ¥500", "消費税 ¥44"], { ...onTop, total: undefined }, 544, [NO_TOTAL]],
+  ["no 合計: 外税", EXCLUDED, ["小計 ¥500", ...SOTO], { ...onTop, total: undefined }, "ask", [NO_TOTAL]],
+  ["no 合計: 小計(税抜)", EXCLUDED, ["小計(税抜) ¥500", "消費税 ¥44"], { ...onTop, total: undefined }, "ask", [NO_TOTAL]],
   ["no 合計: plain 消費税", EXCLUDED, ["小計 ¥500", "消費税 ¥44"], { ...unknown, total: undefined }, "ask", [NO_TOTAL]],
   ["no 合計: 内消費税", EXCLUDED, ["小計 ¥500", "(内消費税等 ¥44)"], { ...unknown, total: undefined }, "ask", [NO_TOTAL]],
   ["no 合計: no tax either", EXCLUDED, ["小計(税抜) ¥500"], { ...unread, subtotal: 500, total: undefined }, "ask", [NO_TOTAL]],
-  ["no 小計, no 合計: 外税", EXCLUDED, SOTO, { ...unknown, ...RATES, taxIncluded: false, total: undefined }, 544, [NO_SUM, NO_TOTAL]],
+  ["no 小計, no 合計: 外税", EXCLUDED, SOTO, { ...unknown, ...RATES, taxIncluded: false, total: undefined }, "ask", [NO_SUM, NO_TOTAL]],
   ["no 小計, no 合計: plain 消費税", EXCLUDED, ["消費税 ¥44"], { ...unknown, total: undefined }, "ask", [NO_SUM, NO_TOTAL]],
   // no tax
   ["no tax: 小計", EXCLUDED, ["小計 ¥500", "合計 ¥544"], { ...unread, subtotal: 500 }, "ask"],
@@ -91,7 +91,7 @@ const PRICES_WITHOUT_TAX: Row[] = [
   ["no tax: 合計(税込) only", EXCLUDED, ["合計(税込) ¥544"], unread, "ask"],
   ["no tax: 外税 without an amount", EXCLUDED, ["外税", "合計 ¥544"], unread, "ask"],
   // the 合計 leaves out the 外税 printed under it
-  ["外税 not in the 合計", EXCLUDED, ["合計 ¥500", ...SOTO], { tax: 44, taxIncluded: false, total: 500 }, 544, [DISAGREE]],
+  ["外税 not in the 合計", EXCLUDED, ["合計 ¥500", ...SOTO], { tax: 44, taxIncluded: false, total: 500 }, "ask", [DISAGREE]],
 ];
 
 const PRICES_WITH_TAX: Row[] = [
@@ -125,7 +125,7 @@ const PRICES_WITH_TAX: Row[] = [
   ["no 小計: 消費税 after the 合計", INCLUDED, ["合計(税込) ¥544", "消費税等 ¥44"], { ...unknown, taxIncluded: true }, 544],
   ["no 小計: 税抜合計 reference", INCLUDED, ["合計 ¥544", ...REFERENCE], { ...unknown, subtotal: undefined, taxIncluded: true }, 544],
   // no 合計
-  ["no 合計: 小計(税込)", INCLUDED, ["小計(税込) ¥544", "(内消費税等 ¥44)"], { ...inside, total: undefined }, 544, [NO_TOTAL]],
+  ["no 合計: 小計(税込)", INCLUDED, ["小計(税込) ¥544", "(内消費税等 ¥44)"], { ...inside, total: undefined }, "ask", [NO_TOTAL]],
   ["no 合計: 内消費税", INCLUDED, ["小計 ¥544", "(内消費税等 ¥44)"], { ...unknown, total: undefined }, "ask", [NO_TOTAL]],
   ["no 合計: plain 消費税", INCLUDED, ["小計 ¥544", "消費税等 ¥44"], { ...unknown, total: undefined }, "ask", [NO_TOTAL]],
   ["no 小計, no 合計: 内税", INCLUDED, UCHI, { ...unknown, ...RATES, total: undefined }, "ask", [NO_SUM, NO_TOTAL]],
@@ -309,7 +309,7 @@ describe("printed totals: every combination of the lines", () => {
       return !(
         receipt.totals.total === 844 &&
         receipt.warnings.length > 0 &&
-        [544, "ask"].includes(fill(receipt))
+        fill(receipt) === "ask"
       );
     });
     expect(wrong.map(({ name }) => name)).toEqual([]);
