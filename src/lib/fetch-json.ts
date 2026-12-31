@@ -6,14 +6,15 @@ export async function fetchJson<T>(service: string, url: string, init?: RequestI
   try {
     const res = await fetch(url, { ...init, signal });
     const body = (await res.json().catch((cause) => {
-      if (signal.aborted) throw cause;
-      return null;
+      if (cause instanceof SyntaxError) return null;
+      throw cause;
     })) as T | null;
     return { res, body };
   } catch (cause) {
     if (signal.aborted) {
       throw new Error(`${service} 응답이 10초 안에 오지 않았습니다. 잠시 후 다시 시도해 주세요.`);
     }
-    throw cause;
+    // fetch only says "fetch failed"
+    throw new Error(`${service} 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.`, { cause });
   }
 }

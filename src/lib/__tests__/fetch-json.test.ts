@@ -44,4 +44,12 @@ describe.each([
     respond = behavior;
     await expect(call()).rejects.toThrow(`${service} 응답이 10초 안에 오지 않았습니다`);
   });
+
+  it.each([
+    ["before answering", (response: ServerResponse) => void response.destroy()],
+    ["halfway through the body", (response: ServerResponse) => void response.writeHead(200).write('{"da', () => response.destroy())],
+  ])("says so in Korean when the connection is lost %s", async (_name, behavior) => {
+    respond = behavior;
+    await expect(call()).rejects.toThrow(`${service} 서버에 연결하지 못했습니다`);
+  });
 });
