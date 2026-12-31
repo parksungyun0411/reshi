@@ -1,10 +1,15 @@
 import type { ReceiptRecord } from "../db/db";
-import type { ParsedReceipt } from "../parser/types";
+import type { ParsedItem, ParsedReceipt, ParsedTotals } from "../parser/types";
 import { splitByItems, splitEqual, type Shares } from "./split";
 
-/** What was actually charged: the printed total, or the item sum when no total was read. */
-export function receiptTotal(parsed: ParsedReceipt): number {
-  return parsed.totals.total ?? parsed.items.reduce((sum, item) => sum + item.price, 0);
+/** Item sum with the receipt-level discount and, when the prices exclude it (外税), the tax. */
+export function totalFromItems(items: ParsedItem[], { discount = 0, tax = 0, taxIncluded }: ParsedTotals): number {
+  return items.reduce((sum, item) => sum + item.price, 0) + discount + (taxIncluded === false ? tax : 0);
+}
+
+/** What was actually charged: the printed total, or one worked out from the items when none was read. */
+export function receiptTotal({ items, totals }: ParsedReceipt): number {
+  return totals.total ?? totalFromItems(items, totals);
 }
 
 /**
@@ -33,7 +38,7 @@ export function computeShares(
   return splitByItems(parsed.items, effective, total - itemsTotal, memberIds);
 }
 
-/** Saved shares, or an equal split for a receipt nobody has split yet. */
+/** Shares as last split, equal when nobody split it yet. Worked out again so they always add up to `receiptTotal`. */
 export function receiptShares({ parsed, split }: Pick<ReceiptRecord, "parsed" | "split">, memberIds: string[]): Shares {
-  return split?.shares ?? computeShares(parsed, "equal", {}, memberIds);
+  return computeShares(parsed, split?.mode ?? "equal", split?.assignments ?? {}, memberIds);
 }

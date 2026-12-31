@@ -25,6 +25,9 @@ const AMOUNT_LABEL: Record<AmountField, string> = {
   change: "거스름돈",
 };
 
+/** Defined once: an inline ref callback would run, and steal the focus, on every render. */
+export const focusOnMount = (element: HTMLElement | null) => element?.focus();
+
 const INPUT = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base";
 
 interface EditFormProps {
@@ -78,7 +81,9 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
             ← 저장하지 않고 돌아가기
           </Link>
         )}
-        <h1 className="mt-2 text-xl font-bold">{onDiscard ? "영수증 직접 입력" : "영수증 내용 수정"}</h1>
+        <h1 ref={onDiscard && focusOnMount} tabIndex={-1} className="mt-2 text-xl font-bold">
+          {onDiscard ? "영수증 직접 입력" : "영수증 내용 수정"}
+        </h1>
       </div>
 
       <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
@@ -225,7 +230,7 @@ export function EditForm({ receipt, memberIds, onDiscard }: EditFormProps) {
         </label>
         <p className="text-xs text-slate-500">
           나눠 내기와 여행 총 지출은 합계를 기준으로 계산합니다. 합계를 비워 두면 품목 합계에서 전체 할인을 뺀 값으로
-          채웁니다.
+          채우고, 세금 별도(外税)로 읽은 영수증이면 소비세를 더합니다.
         </p>
       </section>
 

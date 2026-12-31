@@ -3,7 +3,7 @@ import type { ReceiptRecord } from "../db/db";
 import { normalizeText } from "../parser/normalize";
 import { scoreReceipt } from "../parser/receipt-parser";
 import type { ParsedItem, ParsedReceipt, ParsedTotals, PaymentMethod } from "../parser/types";
-import { computeShares } from "../split/receipt-split";
+import { computeShares, totalFromItems } from "../split/receipt-split";
 
 export type AmountField = "subtotal" | "discount" | "tax" | "total" | "paid" | "change";
 export const AMOUNT_FIELDS: AmountField[] = ["subtotal", "discount", "tax", "total", "paid", "change"];
@@ -132,7 +132,7 @@ function editTotals({ amounts, paymentMethod }: ReceiptDraft, before: ParsedTota
  * Turn an edited form into the record fields to store. Split assignments are
  * keyed by item index, so they are moved along with their items, and the
  * shares, confidence and warnings are computed again from the corrected data.
- * An empty total is filled with the item sum.
+ * An empty total is worked out from the items, unless there is a tax that may or may not be in the prices.
  */
 export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, memberIds: string[]): EditResult {
   const before = receipt.parsed;
@@ -156,7 +156,10 @@ export function applyDraft(receipt: EditableReceipt, draft: ReceiptDraft, member
   const totals = editTotals(draft, before.totals);
   if (typeof totals === "string") return { ok: false, error: totals };
   if (totals.total === undefined && items.length > 0) {
-    totals.total = draftItemsTotal(draft.items) + (totals.discount ?? 0);
+    if (totals.tax && totals.taxIncluded === undefined) {
+      return { ok: false, error: "소비세가 품목 금액에 들어 있는지 알 수 없어 합계를 계산하지 못했습니다. 합계를 입력해 주세요." };
+    }
+    totals.total = totalFromItems(items, totals);
   }
 
   const translated = { ...receipt.translated };

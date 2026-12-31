@@ -377,9 +377,17 @@ export function scoreReceipt(
     warnings.push("합계 금액을 찾지 못했습니다.");
   } else {
     confidence += 0.1;
+    const beforeTax = totals.subtotal === undefined ? undefined : totals.subtotal + (totals.discount ?? 0);
+    const agrees =
+      beforeTax === undefined ||
+      near(beforeTax + (totals.tax ?? 0), totals.total) ||
+      (totals.taxIncluded !== false && near(beforeTax, totals.total));
+    if (!agrees) warnings.push("소계와 소비세를 더한 값이 합계와 다릅니다.");
     if (totals.paid !== undefined) {
       if (totals.paid - (totals.change ?? 0) === totals.total) confidence += 0.2;
       else warnings.push("받은 금액에서 거스름돈을 뺀 값이 합계와 다릅니다.");
+    } else if (!agrees) {
+      // already warned about: the total gets no credit without a payment that backs it
     } else if (totals.paymentMethod && totals.paymentMethod !== "cash") {
       confidence += 0.2;
     } else {

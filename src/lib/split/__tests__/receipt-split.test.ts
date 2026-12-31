@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { applyDraft, toDraft } from "../../edit/receipt-edit";
+import donki from "../../ocr/fixtures/donki.json";
 import familyMart from "../../ocr/fixtures/family-mart.json";
 import matsumotoKiyoshi from "../../ocr/fixtures/matsumoto-kiyoshi.json";
+import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
+import sevenEleven from "../../ocr/fixtures/seven-eleven.json";
 import { parseReceipt } from "../../parser/receipt-parser";
-import { computeShares, receiptTotal } from "../receipt-split";
+import { computeShares, receiptShares, receiptTotal } from "../receipt-split";
 
 const sum = (shares: Record<string, number>) => Object.values(shares).reduce((a, b) => a + b, 0);
 
@@ -11,9 +15,16 @@ describe("receiptTotal", () => {
     expect(receiptTotal(parseReceipt(familyMart))).toBe(829);
   });
 
-  it("falls back to the item sum", () => {
+  it.each([
+    [{}, 763],
+    [{ tax: 66, taxIncluded: false }, 829],
+    [{ tax: 66, taxIncluded: true }, 763],
+    [{ tax: 66 }, 763],
+    [{ discount: -100 }, 663],
+    [{ tax: 66, taxIncluded: false, discount: -100 }, 729],
+  ])("works the total out from the items when none was read: %j", (totals, expected) => {
     const parsed = parseReceipt(familyMart);
-    expect(receiptTotal({ ...parsed, totals: {} })).toBe(763);
+    expect(receiptTotal({ ...parsed, totals })).toBe(expected);
   });
 });
 
@@ -29,6 +40,36 @@ describe("computeShares", () => {
     expect(shares).toEqual({ a: 266, b: 563 });
   });
 
+  it.each(Object.entries({ donki, familyMart, izakaya, matsumotoKiyoshi, sevenEleven }))(
+    "hands out exactly the total after every kind of edit: %s",
+    (_, fixture) => {
+      const members = ["a", "b", "c"];
+      const parsed = parseReceipt(fixture);
+      const split = { mode: "items" as const, assignments: { 0: ["a"], 1: ["b", "c"] }, shares: {} };
+      const receipt = { parsed, translated: {}, split };
+      for (const mode of ["equal", "items"] as const) {
+        for (const clearTotal of [false, true]) {
+          for (const change of [
+            () => {},
+            (draft: ReturnType<typeof toDraft>) => draft.items.pop(),
+            (draft: ReturnType<typeof toDraft>) => draft.items.shift(),
+            (draft: ReturnType<typeof toDraft>) => (draft.items[0].price = "101"),
+            (draft: ReturnType<typeof toDraft>) => (draft.amounts.discount = "77"),
+          ]) {
+            const draft = toDraft(receipt);
+            change(draft);
+            if (clearTotal) draft.amounts.total = "";
+            const result = applyDraft({ ...receipt, split: { ...split, mode } }, draft, members);
+            if (!result.ok) throw new Error(result.error);
+            const shares = result.changes.split?.shares ?? {};
+            expect(Object.values(shares).every(Number.isInteger)).toBe(true);
+            expect(sum(shares)).toBe(receiptTotal(result.changes.parsed));
+          }
+        }
+      }
+    },
+  );
+
   it("charges a discount line to whoever took the product above it", () => {
     const parsed = parseReceipt(matsumotoKiyoshi);
     // index 2 = パブロン 1,628, index 3 = 値引 -163; everything else stays shared
@@ -37,5 +78,13 @@ describe("computeShares", () => {
     expect(sum(shares)).toBe(13394);
     expect(shares.b).toBe(Math.floor(shared / 2));
     expect(shares.a).toBe(13394 - shares.b);
+  });
+});
+
+describe("receiptShares", () => {
+  it("adds up to the total even when the stored shares were worked out differently", () => {
+    const parsed = { ...parseReceipt(familyMart), totals: { tax: 66, taxIncluded: false } };
+    const split = { mode: "equal" as const, assignments: {}, shares: { a: 382, b: 381 } };
+    expect(receiptShares({ parsed, split }, ["a", "b"])).toEqual({ a: 415, b: 414 });
   });
 });

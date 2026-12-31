@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import familyMart from "../../ocr/fixtures/family-mart.json";
+import matsumotoKiyoshi from "../../ocr/fixtures/matsumoto-kiyoshi.json";
 import izakaya from "../../ocr/fixtures/restaurant-izakaya.json";
 import { parseReceipt } from "../../parser/receipt-parser";
 import { computeShares } from "../../split/receipt-split";
@@ -145,6 +146,45 @@ describe("applyDraft", () => {
     draft.items = [{ name: "맥주", price: "600", quantity: "", isDiscount: false }];
     draft.amounts.discount = "100";
     expect(changesOf(applyDraft(receipt, draft, members)).parsed.totals.total).toBe(500);
+  });
+
+  // family-mart: items 763 + 外税 66 = 829, matsumoto-kiyoshi: tax already inside 13,394
+  it.each<[string, typeof familyMart, (draft: ReturnType<typeof toDraft>) => void, number, RegExp[]]>([
+    ["tax on top", familyMart, () => {}, 829, []],
+    ["tax on top, discount", familyMart, (d) => (d.amounts.discount = "100"), 729, []],
+    ["tax on top, no tax left", familyMart, (d) => (d.amounts.tax = ""), 763, []],
+    ["tax on top, an item removed", familyMart, (d) => d.items.pop(), 556, [/소계/]],
+    ["tax on top, a price changed", familyMart, (d) => (d.items[0].price = "100"), 779, [/소계/]],
+    ["tax inside the prices", matsumotoKiyoshi, () => {}, 13394, []],
+  ])("fills an empty total: %s", (_, fixture, change, total, warnings) => {
+    const receipt = { parsed: parseReceipt(fixture), translated: {} };
+    const draft = toDraft(receipt);
+    draft.amounts.total = "";
+    draft.amounts.paid = "";
+    draft.amounts.change = "";
+    change(draft);
+    const { parsed } = changesOf(applyDraft(receipt, draft, members));
+    expect(parsed.totals.total).toBe(total);
+    expect(parsed.warnings).toEqual(warnings.map((text) => expect.stringMatching(text)));
+  });
+
+  it("asks for the total when nobody knows whether the tax is already in the prices", () => {
+    const receipt = { parsed: blankReceipt(), translated: {} };
+    const draft = toDraft(receipt);
+    draft.items = [{ name: "맥주", price: "1000", quantity: "", isDiscount: false }];
+    draft.amounts.tax = "100";
+    expect(applyDraft(receipt, draft, members)).toMatchObject({ ok: false, error: expect.stringContaining("합계를 입력") });
+    draft.amounts.total = "1100";
+    expect(changesOf(applyDraft(receipt, draft, members)).parsed.totals.total).toBe(1100);
+    Object.assign(draft.amounts, { tax: "0", total: "" });
+    expect(changesOf(applyDraft(receipt, draft, members)).parsed.totals.total).toBe(1000);
+  });
+
+  it("warns when the typed total leaves out the tax printed on top", () => {
+    const receipt = familyMartReceipt();
+    const draft = toDraft(receipt);
+    draft.amounts.total = "763";
+    expect(changesOf(applyDraft(receipt, draft, members)).parsed.warnings).toEqual([expect.stringContaining("소비세")]);
   });
 
   it("explains what is wrong instead of saving", () => {

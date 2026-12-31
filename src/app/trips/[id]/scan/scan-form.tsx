@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ChangeEvent } from "react";
 import { Missing } from "@/app/missing";
-import { EditForm } from "@/app/receipts/[id]/edit/edit-form";
+import { EditForm, focusOnMount } from "@/app/receipts/[id]/edit/edit-form";
 import { db, newId, SAVE_FAILED, type ReceiptRecord } from "@/lib/db/db";
 import { blankReceipt } from "@/lib/edit/receipt-edit";
 import type { ParsedReceipt } from "@/lib/parser/types";
@@ -90,7 +90,8 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
   const [fixture, setFixture] = useState(defaultFixture);
   const [needsCode, setNeedsCode] = useState(false);
   const [code, setCode] = useState("");
-  const [blank, setBlank] = useState<ReceiptRecord | null>(null);
+  /** The receipt being typed in, null once it was discarded. */
+  const [blank, setBlank] = useState<ReceiptRecord | null>();
 
   async function analyze(prepare: () => Promise<{ blob: Blob; dataUrl: string }>) {
     setError("");
@@ -278,6 +279,7 @@ export function ScanForm({ tripId, mockFixtures, defaultFixture }: ScanFormProps
 
       <button
         type="button"
+        ref={blank === null ? focusOnMount : undefined}
         onClick={enterByHand}
         disabled={busy}
         className="w-full rounded-xl border border-slate-300 bg-white py-3 text-sm font-medium text-slate-700 disabled:opacity-50"

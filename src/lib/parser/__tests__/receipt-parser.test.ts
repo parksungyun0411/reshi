@@ -97,6 +97,26 @@ describe("parseDate: spellings printed by Japanese registers", () => {
   });
 });
 
+describe("parseReceipt: subtotal, tax and total that disagree", () => {
+  const lines = (subtotal: number, tax: string, total: number) =>
+    ocrFromLines(["ファミリーマート", "2024/06/12 08:05", "おにぎり ¥1,000", `小計 ¥${subtotal}`, tax, `合計 ¥${total}`, "クレジット"]);
+  const warning = "소계와 소비세를 더한 값이 합계와 다릅니다.";
+
+  it.each([
+    ["tax on top", 1000, "外税 10% ¥100", 1100, []],
+    ["tax on top, off by one yen", 1000, "外税 10% ¥100", 1101, []],
+    ["tax inside", 1000, "(内消費税等 ¥90)", 1000, []],
+    ["total misread", 1000, "外税 10% ¥100", 7100, [warning]],
+    ["total without the tax on top", 1000, "外税 10% ¥100", 1000, [warning]],
+    ["total misread, tax inside", 1000, "(内消費税等 ¥90)", 7000, [warning]],
+  ])("%s", (_, subtotal, tax, total, warnings) => {
+    const receipt = parseReceipt(lines(subtotal, tax, total));
+    expect(receipt.warnings).toEqual(warnings);
+    if (warnings.length > 0) expect(receipt.confidence).toBeLessThan(0.9);
+    else expect(receipt.confidence).toBe(1);
+  });
+});
+
 describe("parseReceipt: a date that does not exist", () => {
   const lines = (date: string) => [date, "セブン-イレブン 新宿三丁目店", "おにぎり ¥138", "合計 ¥138"];
   const receipt = parseReceipt(ocrFromLines(lines("2024年2月31日 14:32")));
