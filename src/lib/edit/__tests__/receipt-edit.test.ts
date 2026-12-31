@@ -202,6 +202,24 @@ describe("applyDraft", () => {
     else expect(changesOf(result).parsed.totals.total).toBe(filled);
   });
 
+  it("fills the emptied total without a check when the tax on top is deleted too", () => {
+    const lines = ["ローソン", "2024/06/12", "お茶 ¥1000", "小計 ¥1000", "外税 ¥100", "免税 -100", "合計 ¥1000"];
+    const receipt = {
+      parsed: parseReceipt({ fullText: lines.join("\n"), lines: lines.map((text) => ({ text, bbox: { x0: 0, y0: 0, x1: 1, y1: 1 }, words: [] })) }),
+      translated: {},
+    };
+    const draft = toDraft(receipt);
+    Object.assign(draft.amounts, { total: "", tax: "" });
+    expect(changesOf(applyDraft(receipt, draft, members)).parsed.totals.total).toBe(1000);
+  });
+
+  it("leaves an empty total empty when there are no items", () => {
+    const receipt = { parsed: { ...blankReceipt(), rawLines: ["合計"] }, translated: {} };
+    const { parsed } = changesOf(applyDraft(receipt, toDraft(receipt), members));
+    expect(parsed.totals.total).toBeUndefined();
+    expect(parsed.warnings).toContain("합계 금액을 찾지 못했습니다.");
+  });
+
   it("fills the emptied total once the corrected items lead to the one that was read", () => {
     const receipt = { parsed: parseReceipt(izakaya), translated: {} };
     const draft = toDraft(receipt);
